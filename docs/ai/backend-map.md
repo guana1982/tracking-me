@@ -63,7 +63,7 @@ apps/backend/src/
 | `cashflow.routes` | `/api/cashflow` | Checks (CRUD), Columns (CRUD + swap), Classifications (CRUD), Settings (GET/PUT) |
 | `fixed-expense-template.routes` | `/api/fixed-expenses` | GET /, POST /, PUT /:id, DELETE /:id, POST /apply/:periodKey |
 | `portfolio.routes` | `/api/portfolio` | GET /history?symbols=...&horizon=... |
-| `tricount.routes` | `/api/tricount` | Groups (list/get/create/rename/delete), members (add/update/remove, invite by Google email), entries (expense or reimbursement CRUD). Shared across accounts: see auth-session-security.md. Split math in `services/tricount-math.ts` (cents); `tricountService.syncEntry()` keeps each member's Dashboard copy (own share, `Tricount Io:`/`Tricount <payer>:` label, IO/FRA flag) in step. Adding/re-emailing a member sends an invitation through `lib/mailer.ts` (SMTP_* env; NOT_CONFIGURED → UI shows the link to copy). |
+| `tricount.routes` | `/api/tricount` | Groups (list/get/create/rename/delete), members (add/update/remove, invite by Google email), entries (expense or reimbursement CRUD). Shared across accounts: see auth-session-security.md. Split math in `services/tricount-math.ts` (cents); `tricountService.syncEntry()` keeps each member's Dashboard copy (own share, `Tricount Io:`/`Tricount <payer>:` label, IO/FRA flag) in step. Adding/re-emailing a member sends an invitation through `lib/mailer.ts` (BREVO_API_KEY HTTP API first, else SMTP_* env — Railway below Pro blocks SMTP; NOT_CONFIGURED → UI shows the link to copy). |
 
 ## Service Layer Pattern
 
