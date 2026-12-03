@@ -28,6 +28,7 @@ import { habitRoutes } from './routes/habit.routes.js';
 import { foodDashboardRoutes } from './routes/food-dashboard.routes.js';
 import { activityRoutes } from './routes/activity.routes.js';
 import { kitchenRoutes } from './routes/kitchen.routes.js';
+import { tricountRoutes } from './routes/tricount.routes.js';
 import { errorHandler } from './lib/error-handler.js';
 import authPlugin from './auth/auth.plugin.js';
 import { authRoutes } from './auth/auth.routes.js';
@@ -189,6 +190,7 @@ await fastify.register(habitRoutes, { prefix: '/api/habits' });
 await fastify.register(foodDashboardRoutes, { prefix: '/api/food-dashboard' });
 await fastify.register(activityRoutes, { prefix: '/api/activities' });
 await fastify.register(kitchenRoutes, { prefix: '/api/kitchen' });
+await fastify.register(tricountRoutes, { prefix: '/api/tricount' });
 
 // Graceful shutdown
 const gracefulShutdown = async () => {

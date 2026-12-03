@@ -12,6 +12,7 @@ import {
   User,
   UtensilsCrossed,
   ShoppingCart,
+  Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn, formatPeriodKey, getCurrentPeriodKey, getAllPeriodsForYear } from '../lib/utils';
@@ -40,7 +41,9 @@ export function Layout() {
   const isPortfolioPage = location.pathname.startsWith('/portfolio');
   const isFoodPage = location.pathname.startsWith('/food');
   const isKitchenPage = location.pathname.startsWith('/spesa');
-  const showBudgetContext = !isCashFlowPage && !isPortfolioPage && !isFoodPage && !isKitchenPage;
+  const isTricountPage = location.pathname.startsWith('/tricount');
+  const showBudgetContext =
+    !isCashFlowPage && !isPortfolioPage && !isFoodPage && !isKitchenPage && !isTricountPage;
   const appTitle = isCashFlowPage
     ? 'Net Worth'
     : isPortfolioPage
@@ -49,6 +52,8 @@ export function Layout() {
         ? 'Diario Alimentare'
         : isKitchenPage
           ? 'Spesa e menù'
+          : isTricountPage
+            ? 'Tricount'
         : 'Budget';
 
   const budgetRule = dashboard?.budgetRule || { needsPct: 65, wantsPct: 25, savingsPct: 10 };
@@ -57,6 +62,7 @@ export function Layout() {
   const navItems = [
     { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { to: '/expenses', icon: Receipt, label: 'Spese' },
+    { to: '/tricount', icon: Users, label: 'Tricount' },
     { to: '/spesa', icon: ShoppingCart, label: 'Spesa' },
     { to: '/food', icon: UtensilsCrossed, label: 'Diario' },
     { to: '/cash-flow', icon: LineChart, label: 'Cash Flow' },

@@ -213,6 +213,19 @@ export class ExpenseService {
       throw new AppError('Expense not found', 404, 'NOT_FOUND');
     }
 
+    // A Tricount copy already holds only this user's share: re-flagging it would halve or double it
+    if (
+      existing.tricountEntryId &&
+      data.tricountType !== undefined &&
+      data.tricountType !== existing.tricountType
+    ) {
+      throw new AppError(
+        'Questa spesa arriva dalla pagina Tricount: modificala da lì',
+        400,
+        'TRICOUNT_MANAGED'
+      );
+    }
+
     // Parse date properly to avoid timezone issues
     let parsedDate: Date | undefined;
     if (data.date) {
@@ -345,6 +358,7 @@ export class ExpenseService {
     spendingCategoryId: string | null;
     spendingCategoryManual: boolean;
     importSource: string | null;
+    tricountEntryId: string | null;
     createdAt: Date;
   }): ExpenseDTO {
     return {
@@ -360,6 +374,7 @@ export class ExpenseService {
       spendingCategoryId: expense.spendingCategoryId,
       spendingCategoryManual: expense.spendingCategoryManual,
       importSource: expense.importSource === 'BANK_FILE' ? 'BANK_FILE' : null,
+      tricountEntryId: expense.tricountEntryId,
       createdAt: expense.createdAt.toISOString(),
     };
   }
