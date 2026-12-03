@@ -71,6 +71,7 @@ User clicks "Accedi con Google" on /login
 ## Security Boundaries — Do Not Weaken
 
 - **User scoping**: every Prisma query MUST include `userId` filter. Never expose cross-user data.
+  - **Only exception: Tricount** (`/api/tricount`). A `TricountGroup` is shared: access goes through `TricountMember` (the viewer's `userId`, or an invited email that is linked to the account on first visit). `tricountService.requireMembership()` must guard every group/entry/member call and returns 404 for non-members. Dashboard copies of a Tricount expense are normal `Expense` rows in each member's own period (`Expense.tricountEntryId`), written only for members who turned sync on.
 - **JWT verification**: must happen on every `/api/*` request. Do not add exceptions.
 - **Bearer-only auth**: API uses Bearer tokens, not cookies. This avoids CSRF but requires secure token storage.
 - **CORS whitelist**: production restricts origins to `FRONTEND_URL`. Do not set `origin: true` in production.

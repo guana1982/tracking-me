@@ -137,6 +137,8 @@ export interface ExpenseDTO {
   spendingCategoryId: string | null; // fine-grained classification (Spesa, Bollette, ...)
   spendingCategoryManual: boolean; // true when the user overrode the auto classification
   importSource: 'BANK_FILE' | null;
+  /** Set when this is the Dashboard copy of a shared Tricount expense */
+  tricountEntryId: string | null;
   createdAt: string;
 }
 

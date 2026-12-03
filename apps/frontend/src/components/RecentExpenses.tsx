@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { formatCurrency, formatDate, getCategoryColor, cn } from '../lib/utils';
 import type { ExpenseDTO, Category, ReallocationDTO } from '@budget/shared';
 import { Plus, Trash2, Receipt, RefreshCw, Lock, Calendar, Users, Search, Repeat, Check, FileSpreadsheet } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useUpdateExpense, useDeleteExpense, useSpendingCategories } from '../hooks/useQueries';
 import { QuickAddModal } from './QuickAddModal';
 import { FixedExpensesModal } from './FixedExpensesModal';
@@ -648,7 +649,12 @@ export function ExpensesList({ expenses, periodKey, title, category, emptyMessag
                       Fisso
                     </button>
 
-                    {/* Tricount toggle */}
+                    {/* Tricount toggle: copies from the Tricount page are managed there */}
+                    {expense.tricountEntryId ? (
+                      <Link to="/tricount" className="flex items-center gap-1 text-xs font-medium text-sky-600 hover:text-sky-700">
+                        <Users className="w-3.5 h-3.5" /> Gestita da Tricount
+                      </Link>
+                    ) : (
                     <div className="flex items-center gap-1">
                       <Users className="w-3.5 h-3.5 text-slate-400" />
                       <div className="flex gap-0.5">
@@ -699,6 +705,7 @@ export function ExpensesList({ expenses, periodKey, title, category, emptyMessag
                         </button>
                       </div>
                     </div>
+                    )}
                   </div>
                 )}
               </div>

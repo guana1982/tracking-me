@@ -54,6 +54,8 @@ model User {
   recipes                Recipe[]
   mealPlanEntries        MealPlanEntry[]
   activities             Activity[]
+  tricountGroupsOwned    TricountGroup[]
+  tricountMemberships    TricountMember[]
 
   @@index([googleId])
   @@index([email])
@@ -205,14 +207,19 @@ model Expense {
   spendingCategoryId     String?               // Auto-assigned spending category (Spesa, Bollette, ...)
   spendingCategoryManual Boolean @default(false) // True when the user overrode the auto classification
   importSource  String?       // BANK_FILE when imported from a bank CSV/XLS
+  // Set when this row is the Dashboard copy of a shared Tricount expense: the
+  // Tricount page owns it and rewrites it whenever the shared expense changes
+  tricountEntryId String?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
   // Relations
   monthPeriod      MonthPeriod       @relation(fields: [monthPeriodId], references: [id], onDelete: Cascade)
   spendingCategory SpendingCategory? @relation(fields: [spendingCategoryId], references: [id], onDelete: SetNull)
+  tricountEntry    TricountEntry?    @relation(fields: [tricountEntryId], references: [id], onDelete: Cascade)
 
   @@index([monthPeriodId])
+  @@index([tricountEntryId])
   @@index([category])
   @@index([date])
   @@index([spendingCategoryId])
@@ -1102,4 +1109,87 @@ model CashFlowSettings {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("cashflow_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Tricount: shared groups where several Google accounts split expenses.
+// Unlike every other model, a group is visible to all its members, not only to
+// the owner: access is checked through TricountMember (userId, or the invited
+// email before the first login).
+// ---------------------------------------------------------------------------
+model TricountGroup {
+  id          String   @id @default(cuid())
+  name        String
+  ownerUserId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner   User             @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  members TricountMember[]
+  entries TricountEntry[]
+
+  @@index([ownerUserId])
+  @@map("tricount_groups")
+}
+
+model TricountMember {
+  id              String   @id @default(cuid())
+  groupId         String
+  displayName     String
+  // Lower-cased Google email allowed to open the group (null: name-only participant)
+  email           String?
+  // Linked on the first visit of the account with that email
+  userId          String?
+  // Copy this member's share of each expense into their own Dashboard
+  syncToDashboard Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  group  TricountGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user   User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  paid   TricountEntry[]
+  shares TricountShare[]
+
+  @@unique([groupId, email])
+  @@unique([groupId, userId])
+  @@index([email])
+  @@index([userId])
+  @@map("tricount_members")
+}
+
+model TricountEntry {
+  id              String   @id @default(cuid())
+  groupId         String
+  kind            String   @default("EXPENSE") // EXPENSE | TRANSFER
+  label           String
+  amount          Float
+  date            DateTime @db.Date
+  paidByMemberId  String
+  category        Category @default(NEEDS) // Budget category of the Dashboard copies
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  group             TricountGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  paidBy            TricountMember  @relation(fields: [paidByMemberId], references: [id], onDelete: NoAction)
+  shares            TricountShare[]
+  dashboardExpenses Expense[]
+
+  @@index([groupId, date])
+  @@map("tricount_entries")
+}
+
+model TricountShare {
+  id       String @id @default(cuid())
+  entryId  String
+  memberId String
+  amount   Float
+
+  entry  TricountEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  member TricountMember @relation(fields: [memberId], references: [id], onDelete: NoAction)
+
+  @@unique([entryId, memberId])
+  @@index([memberId])
+  @@map("tricount_shares")
 }
