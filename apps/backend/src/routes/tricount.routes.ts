@@ -73,8 +73,16 @@ export const tricountRoutes: FastifyPluginAsync = async (fastify) => {
       const groupId = tricountIdSchema.parse(request.params.groupId);
       const memberId = tricountIdSchema.parse(request.params.memberId);
       const data = updateTricountMemberSchema.parse(request.body);
-      await tricountService.updateMember(groupId, memberId, request.authUser!, data);
-      return { success: true };
+      return { success: true, data: await tricountService.updateMember(groupId, memberId, request.authUser!, data) };
+    },
+  });
+
+  fastify.post<MemberParams>('/groups/:groupId/members/:memberId/invite', {
+    schema: { tags, summary: 'Send the invitation email again' },
+    handler: async (request) => {
+      const groupId = tricountIdSchema.parse(request.params.groupId);
+      const memberId = tricountIdSchema.parse(request.params.memberId);
+      return { success: true, data: await tricountService.inviteMember(groupId, memberId, request.authUser!) };
     },
   });
 

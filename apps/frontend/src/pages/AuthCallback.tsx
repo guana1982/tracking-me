@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { clearPostLoginPath, peekPostLoginPath } from '../lib/postLoginRedirect';
 import { useAuthStore } from '../stores/authStore';
 import { Loader2, AlertCircle } from 'lucide-react';
 
@@ -14,6 +15,8 @@ export function AuthCallback() {
 
   useEffect(() => {
     const token = searchParams.get('token');
+    // Read synchronously: StrictMode runs this effect twice before either run finishes
+    const returnTo = peekPostLoginPath();
     const errorParam = searchParams.get('error');
 
     if (errorParam) {
@@ -49,8 +52,10 @@ export function AuthCallback() {
         }
 
         setAuth(data.data, token);
-        // Root gate: desktop redirects to /dashboard, mobile shows the mode chooser
-        navigate('/', { replace: true });
+        // Back to the deep link that sent the user to login (e.g. a Tricount
+        // invitation); otherwise the root gate: desktop /dashboard, mobile chooser
+        clearPostLoginPath();
+        navigate(returnTo ?? '/', { replace: true });
       } catch (e) {
         console.error('Failed to complete auth callback:', e);
         setError('Autenticazione non riuscita. Riprova.');

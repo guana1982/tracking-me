@@ -5,8 +5,11 @@ import type {
   TricountEntryDTO,
   TricountEntryInputDTO,
   TricountEntryKind,
+  TricountGroupCreatedDTO,
   TricountGroupDTO,
   TricountGroupSummaryDTO,
+  TricountInviteResultDTO,
+  TricountMemberCreatedDTO,
   TricountMemberDTO,
   TricountShareDTO,
   UpdateTricountMemberDTO,
@@ -16,6 +19,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/error-handler.js';
 import type { AuthUser } from '../auth/auth.middleware.js';
+import { sendMail } from '../lib/mailer.js';
+import { buildInviteEmail, tricountGroupLink } from './tricount-invite.js';
 import { monthPeriodService } from './month-period.service.js';
 import { spendingCategoryService } from './spending-category.service.js';
 import {
@@ -132,7 +137,7 @@ export class TricountService {
     };
   }
 
-  async createGroup(user: AuthUser, data: CreateTricountGroupDTO): Promise<{ id: string }> {
+  async createGroup(user: AuthUser, data: CreateTricountGroupDTO): Promise<TricountGroupCreatedDTO> {
     const myEmail = normalizeEmail(user.email);
     const others = (data.members ?? []).filter((m) => normalizeEmail(m.email) !== myEmail);
     const group = await prisma.tricountGroup.create({
@@ -147,8 +152,15 @@ export class TricountService {
           ],
         },
       },
+      include: { members: true },
     });
-    return { id: group.id };
+    const invites: TricountInviteResultDTO[] = [];
+    for (const member of group.members) {
+      if (member.email && member.userId !== user.id) {
+        invites.push(await this.sendInvite(group.id, member.id, user));
+      }
+    }
+    return { id: group.id, invites };
   }
 
   async renameGroup(groupId: string, user: AuthUser, name: string): Promise<void> {
@@ -174,7 +186,7 @@ export class TricountService {
   // Members
   // ---------------------------------------------------------------------------
 
-  async addMember(groupId: string, user: AuthUser, data: CreateTricountMemberDTO): Promise<{ id: string }> {
+  async addMember(groupId: string, user: AuthUser, data: CreateTricountMemberDTO): Promise<TricountMemberCreatedDTO> {
     await this.requireMembership(groupId, user);
     const email = normalizeEmail(data.email);
     await this.assertEmailFree(groupId, email);
@@ -182,7 +194,35 @@ export class TricountService {
       data: { groupId, displayName: data.displayName, email },
     });
     await this.touch(groupId);
-    return { id: member.id };
+    const invite = email ? await this.sendInvite(groupId, member.id, user) : null;
+    return { id: member.id, invite };
+  }
+
+  /** (Re)send the invitation email to a participant who has an email */
+  async inviteMember(groupId: string, memberId: string, user: AuthUser): Promise<TricountInviteResultDTO> {
+    await this.requireMembership(groupId, user);
+    const member = await this.requireMember(groupId, memberId);
+    if (!member.email) {
+      throw new AppError('Aggiungi prima la sua email Google', 400, 'NO_EMAIL');
+    }
+    return this.sendInvite(groupId, memberId, user);
+  }
+
+  private async sendInvite(groupId: string, memberId: string, user: AuthUser): Promise<TricountInviteResultDTO> {
+    const group = await prisma.tricountGroup.findUniqueOrThrow({ where: { id: groupId }, include: { members: true } });
+    const member = group.members.find((m) => m.id === memberId)!;
+    const inviter = group.members.find((m) => m.userId === user.id);
+    const inviterName = inviter?.displayName || user.name || user.email;
+    const link = tricountGroupLink(process.env.FRONTEND_URL || 'http://localhost:5173', groupId);
+    const mail = buildInviteEmail({
+      inviterName,
+      inviteeName: member.displayName,
+      inviteeEmail: member.email!,
+      groupName: group.name,
+      link,
+    });
+    const status = await sendMail({ to: member.email!, replyTo: user.email, fromName: inviterName, ...mail });
+    return { status, email: member.email!, link };
   }
 
   async updateMember(
@@ -190,10 +230,11 @@ export class TricountService {
     memberId: string,
     user: AuthUser,
     data: UpdateTricountMemberDTO
-  ): Promise<void> {
+  ): Promise<{ invite: TricountInviteResultDTO | null }> {
     await this.requireMembership(groupId, user);
     const member = await this.requireMember(groupId, memberId);
     const group = await prisma.tricountGroup.findUniqueOrThrow({ where: { id: groupId } });
+    let emailChangedTo: string | null = null;
 
     if (data.syncToDashboard !== undefined && member.userId !== user.id) {
       throw new AppError('Puoi cambiare solo la tua sincronizzazione con la Dashboard', 403, 'FORBIDDEN');
@@ -213,6 +254,7 @@ export class TricountService {
         // A different address is a different person: the old account loses access
         update.user = { disconnect: true };
         update.syncToDashboard = false;
+        emailChangedTo = email;
       }
     }
 
@@ -221,6 +263,7 @@ export class TricountService {
     // Name, account or sync changes all reshape that member's Dashboard copies
     await this.resyncGroup(groupId);
     await this.touch(groupId);
+    return { invite: emailChangedTo ? await this.sendInvite(groupId, memberId, user) : null };
   }
 
   async removeMember(groupId: string, memberId: string, user: AuthUser): Promise<void> {
