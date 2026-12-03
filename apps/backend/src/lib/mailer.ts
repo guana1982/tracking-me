@@ -1,13 +1,18 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 
 /**
- * Outgoing email over SMTP (e.g. Gmail with an app password).
- * Configured by SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and optional MAIL_FROM.
- * Without them every send reports NOT_CONFIGURED and the caller falls back to a link.
+ * Outgoing email. Two transports, first configured wins:
+ *
+ * 1. Brevo HTTP API (BREVO_API_KEY + MAIL_FROM, a sender verified in Brevo).
+ *    Works on hosts that block outbound SMTP, like Railway below the Pro plan.
+ * 2. SMTP (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, optional MAIL_FROM),
+ *    e.g. Gmail with an app password where SMTP ports are open.
+ *
+ * Without either every send reports NOT_CONFIGURED and the caller falls back to a link.
  */
 let transporter: Transporter | null | undefined;
 
-function getTransporter(): Transporter | null {
+function getSmtpTransporter(): Transporter | null {
   if (transporter !== undefined) return transporter;
   const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
@@ -19,7 +24,12 @@ function getTransporter(): Transporter | null {
     host: SMTP_HOST,
     port,
     secure: port === 465,
-    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    // Google shows app passwords as "abcd efgh ijkl mnop": the spaces are not part of it
+    auth: { user: SMTP_USER, pass: SMTP_PASS.replace(/\s+/g, '') },
+    // A blocked port otherwise hangs the request for minutes
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   });
   return transporter;
 }
@@ -35,8 +45,42 @@ export interface MailMessage {
 
 export type MailResult = 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
 
+async function sendWithBrevo(apiKey: string, message: MailMessage): Promise<MailResult> {
+  const sender = process.env.MAIL_FROM;
+  if (!sender) {
+    console.error('Email send failed: BREVO_API_KEY is set but MAIL_FROM (the verified sender) is missing');
+    return 'FAILED';
+  }
+  try {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { email: sender, ...(message.fromName ? { name: message.fromName } : {}) },
+        to: [{ email: message.to }],
+        ...(message.replyTo ? { replyTo: { email: message.replyTo } } : {}),
+        subject: message.subject,
+        htmlContent: message.html,
+        textContent: message.text,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      console.error(`Email send failed: Brevo ${response.status} ${await response.text()}`);
+      return 'FAILED';
+    }
+    return 'SENT';
+  } catch (error) {
+    console.error('Email send failed (Brevo):', error instanceof Error ? error.message : error);
+    return 'FAILED';
+  }
+}
+
 export async function sendMail(message: MailMessage): Promise<MailResult> {
-  const transport = getTransporter();
+  const brevoKey = process.env.BREVO_API_KEY;
+  if (brevoKey) return sendWithBrevo(brevoKey, message);
+
+  const transport = getSmtpTransporter();
   if (!transport) return 'NOT_CONFIGURED';
   const fromAddress = process.env.MAIL_FROM || process.env.SMTP_USER!;
   try {
@@ -50,7 +94,7 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     });
     return 'SENT';
   } catch (error) {
-    console.error('Email send failed:', error instanceof Error ? error.message : error);
+    console.error('Email send failed (SMTP):', error instanceof Error ? error.message : error);
     return 'FAILED';
   }
 }
