@@ -2,6 +2,9 @@ import type {
   CreateTricountGroupDTO,
   CreateTricountMemberDTO,
   TricountEntryInputDTO,
+  TricountGroupCreatedDTO,
+  TricountInviteResultDTO,
+  TricountMemberCreatedDTO,
   TricountGroupDTO,
   TricountGroupSummaryDTO,
   UpdateTricountMemberDTO,
@@ -17,14 +20,16 @@ const group = (groupId: string) => `/tricount/groups/${id(groupId)}`;
 export const tricountApi = {
   listGroups: () => fetchApi<TricountGroupSummaryDTO[]>('/tricount/groups'),
   getGroup: (groupId: string) => fetchApi<TricountGroupDTO>(group(groupId)),
-  createGroup: (data: CreateTricountGroupDTO) => fetchApi<{ id: string }>('/tricount/groups', post(data)),
+  createGroup: (data: CreateTricountGroupDTO) => fetchApi<TricountGroupCreatedDTO>('/tricount/groups', post(data)),
   renameGroup: (groupId: string, name: string) => fetchApi<void>(group(groupId), put({ name })),
   deleteGroup: (groupId: string) => fetchApi<void>(group(groupId), remove),
 
   addMember: (groupId: string, data: CreateTricountMemberDTO) =>
-    fetchApi<{ id: string }>(`${group(groupId)}/members`, post(data)),
+    fetchApi<TricountMemberCreatedDTO>(`${group(groupId)}/members`, post(data)),
   updateMember: (groupId: string, memberId: string, data: UpdateTricountMemberDTO) =>
-    fetchApi<void>(`${group(groupId)}/members/${id(memberId)}`, put(data)),
+    fetchApi<{ invite: TricountInviteResultDTO | null }>(`${group(groupId)}/members/${id(memberId)}`, put(data)),
+  inviteMember: (groupId: string, memberId: string) =>
+    fetchApi<TricountInviteResultDTO>(`${group(groupId)}/members/${id(memberId)}/invite`, post({})),
   removeMember: (groupId: string, memberId: string) =>
     fetchApi<void>(`${group(groupId)}/members/${id(memberId)}`, remove),
 

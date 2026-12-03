@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { consumePostLoginPath, rememberPostLoginPath } from '../lib/postLoginRedirect';
 import { useAuthStore } from '../stores/authStore';
 import { Wallet } from 'lucide-react';
 
@@ -14,7 +15,10 @@ const BACKEND_URL = getBackendBaseUrl();
 
 export function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  // Where a deep link (e.g. a Tricount invitation) wanted to go before login
+  const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
   const { isAuthenticated, isLoading, checkAuth } = useAuthStore();
   const errorParam = searchParams.get('error');
   const authError =
@@ -28,11 +32,12 @@ export function Login() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      navigate('/dashboard', { replace: true });
+      navigate(consumePostLoginPath() ?? fromPath ?? '/dashboard', { replace: true });
     }
-  }, [isAuthenticated, isLoading, navigate]);
+  }, [isAuthenticated, isLoading, navigate, fromPath]);
 
   const handleGoogleLogin = () => {
+    rememberPostLoginPath(fromPath);
     // Redirect to backend OAuth endpoint (full URL, not relative)
     window.location.href = `${BACKEND_URL}/auth/google`;
   };

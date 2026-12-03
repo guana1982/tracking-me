@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
@@ -7,16 +7,23 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Check,
+  Copy,
   Loader2,
   Mail,
   Pencil,
+  Send,
   Plus,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import type { TricountEntryDTO, TricountGroupDTO, TricountMemberDTO } from '@budget/shared';
+import type {
+  TricountEntryDTO,
+  TricountGroupDTO,
+  TricountInviteResultDTO,
+  TricountMemberDTO,
+} from '@budget/shared';
 import { cn, formatCurrency } from '../lib/utils';
 import { useAuthStore } from '../stores/authStore';
 import {
@@ -24,6 +31,7 @@ import {
   useCreateTricountGroup,
   useDeleteTricountEntry,
   useDeleteTricountGroup,
+  useInviteTricountMember,
   useRemoveTricountMember,
   useRenameTricountGroup,
   useSaveTricountEntry,
@@ -39,6 +47,47 @@ function balanceClass(value: number) {
   if (Math.round(value * 100) > 0) return 'text-emerald-600';
   if (Math.round(value * 100) < 0) return 'text-red-600';
   return 'text-slate-500';
+}
+
+/** What happened to an invitation email, with the link to share by hand if it didn't go out */
+function InviteNotice({ invite, onClose }: { invite: TricountInviteResultDTO; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(invite.link);
+      setCopied(true);
+    } catch {
+      window.prompt('Copia il link', invite.link);
+    }
+  };
+  const sent = invite.status === 'SENT';
+  return (
+    <div
+      className={cn(
+        'flex items-start gap-3 rounded-xl border px-4 py-3 text-sm',
+        sent ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'
+      )}
+    >
+      {sent ? <Send className="mt-0.5 w-4 h-4 shrink-0" /> : <Mail className="mt-0.5 w-4 h-4 shrink-0" />}
+      <div className="min-w-0 flex-1">
+        <p>
+          {sent
+            ? `Invito inviato a ${invite.email}.`
+            : invite.status === 'NOT_CONFIGURED'
+              ? `L'invio email non è ancora configurato: manda tu il link a ${invite.email}.`
+              : `Non sono riuscito a inviare l'email a ${invite.email}: manda tu il link.`}
+        </p>
+        {!sent && (
+          <button type="button" onClick={copy} className="mt-1.5 inline-flex items-center gap-1.5 font-medium underline">
+            <Copy className="w-3.5 h-3.5" /> {copied ? 'Link copiato' : 'Copia link di invito'}
+          </button>
+        )}
+      </div>
+      <button type="button" onClick={onClose} className="p-0.5 opacity-60 hover:opacity-100" aria-label="Chiudi avviso">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
 }
 
 function PageShell({ children }: { children: React.ReactNode }) {
@@ -139,7 +188,7 @@ function CreateGroupCard({ onDone }: { onDone: () => void }) {
       members: otherName.trim() ? [{ displayName: otherName.trim(), email: otherEmail.trim() || null }] : [],
     });
     onDone();
-    navigate(`/tricount/${result.id}`);
+    navigate(`/tricount/${result.id}`, { state: { invites: result.invites } });
   };
 
   return (
@@ -169,7 +218,7 @@ function CreateGroupCard({ onDone }: { onDone: () => void }) {
         </div>
       </div>
       <p className="text-xs text-slate-500">
-        Chi ha questa email potrà aprire il gruppo e aggiungere spese entrando con Google. Puoi aggiungere altre persone dopo.
+        Le mandiamo un'email di invito con il link: entrando con Google con quell'indirizzo potrà vedere il gruppo e aggiungere spese. Puoi aggiungere altre persone dopo.
       </p>
       {createGroup.error && <p className="text-sm text-red-600">{errorMessage(createGroup.error)}</p>}
       <button type="button" className="btn btn-primary w-full" disabled={!canSave || createGroup.isPending} onClick={submit}>
@@ -188,7 +237,11 @@ type Tab = 'entries' | 'balances' | 'people';
 
 function GroupView({ groupId }: { groupId: string }) {
   const { data: group, isLoading, error } = useTricountGroup(groupId);
+  const location = useLocation();
   const [tab, setTab] = useState<Tab>('entries');
+  const [createdInvites, setCreatedInvites] = useState<TricountInviteResultDTO[]>(
+    () => (location.state as { invites?: TricountInviteResultDTO[] } | null)?.invites ?? []
+  );
   const [sheet, setSheet] = useState<{ entry?: TricountEntryDTO; draft?: EntryDraft } | null>(null);
   const saveEntry = useSaveTricountEntry(groupId);
   const deleteEntry = useDeleteTricountEntry(groupId);
@@ -216,6 +269,14 @@ function GroupView({ groupId }: { groupId: string }) {
   return (
     <div className="space-y-4">
       <GroupHeader group={group} />
+
+      {createdInvites.map((invite) => (
+        <InviteNotice
+          key={invite.email}
+          invite={invite}
+          onClose={() => setCreatedInvites((list) => list.filter((i) => i.email !== invite.email))}
+        />
+      ))}
 
       <div className="grid grid-cols-2 gap-3">
         <div className="card py-3">
@@ -479,6 +540,8 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
   const addMember = useAddTricountMember(group.id);
   const updateMember = useUpdateTricountMember(group.id);
   const removeMember = useRemoveTricountMember(group.id);
+  const inviteMember = useInviteTricountMember(group.id);
+  const [invite, setInvite] = useState<TricountInviteResultDTO | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -505,6 +568,8 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
         </label>
       )}
 
+      {invite && <InviteNotice invite={invite} onClose={() => setInvite(null)} />}
+
       <div className="card p-0 divide-y divide-slate-100">
         {group.members.map((member) =>
           editing === member.id ? (
@@ -515,7 +580,15 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
               error={errorMessage(updateMember.error)}
               onCancel={() => { setEditing(null); updateMember.reset(); }}
               onSave={(data) =>
-                updateMember.mutate({ memberId: member.id, data }, { onSuccess: () => setEditing(null) })
+                updateMember.mutate(
+                  { memberId: member.id, data },
+                  {
+                    onSuccess: (result) => {
+                      setEditing(null);
+                      if (result?.invite) setInvite(result.invite);
+                    },
+                  }
+                )
               }
             />
           ) : (
@@ -541,6 +614,22 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
                   )}
                 </p>
               </div>
+              {member.email && !member.hasJoined && (
+                <button
+                  type="button"
+                  onClick={() => inviteMember.mutate(member.id, { onSuccess: setInvite })}
+                  disabled={inviteMember.isPending}
+                  className="p-2 rounded-lg text-slate-400 hover:bg-sky-50 hover:text-sky-600 disabled:opacity-50"
+                  aria-label={`Reinvia invito a ${member.displayName}`}
+                  title="Reinvia invito"
+                >
+                  {inviteMember.isPending && inviteMember.variables === member.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4" />
+                  )}
+                </button>
+              )}
               <button type="button" onClick={() => setEditing(member.id)} className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label={`Modifica ${member.displayName}`}>
                 <Pencil className="w-4 h-4" />
               </button>
@@ -561,6 +650,7 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
         )}
       </div>
       {removeMember.error && <p className="text-sm text-red-600">{errorMessage(removeMember.error)}</p>}
+      {inviteMember.error && <p className="text-sm text-red-600">{errorMessage(inviteMember.error)}</p>}
 
       <div className="card space-y-3">
         <h3 className="flex items-center gap-2 font-semibold text-slate-900"><UserPlus className="w-4 h-4" /> Aggiungi persona</h3>
@@ -569,7 +659,7 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
           <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Google (facoltativa)" aria-label="Email Google" />
         </div>
         <p className="text-xs text-slate-500">
-          Con l'email, quella persona entra nell'app con Google e vede questo gruppo. Senza email resta solo un nome a cui assegnare spese.
+          Con l'email le arriva un invito con il link al gruppo: entra con Google e lo vede subito. Senza email resta solo un nome a cui assegnare spese.
         </p>
         {addMember.error && <p className="text-sm text-red-600">{errorMessage(addMember.error)}</p>}
         <button
@@ -579,7 +669,13 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
           onClick={() =>
             addMember.mutate(
               { displayName: name.trim(), email: email.trim() || null },
-              { onSuccess: () => { setName(''); setEmail(''); } }
+              {
+                onSuccess: (result) => {
+                  setName('');
+                  setEmail('');
+                  if (result.invite) setInvite(result.invite);
+                },
+              }
             )
           }
         >

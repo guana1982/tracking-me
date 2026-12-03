@@ -104,3 +104,9 @@ export function useDeleteTricountEntry(groupId: string) {
     onSuccess: invalidate,
   });
 }
+
+export function useInviteTricountMember(groupId: string) {
+  return useMutation({
+    mutationFn: (memberId: string) => tricountApi.inviteMember(groupId, memberId),
+  });
+}

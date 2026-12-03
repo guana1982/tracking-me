@@ -108,3 +108,23 @@ export interface TricountEntryInputDTO {
   /** Explicit amounts per member; must add up to amount */
   customShares?: TricountShareDTO[];
 }
+
+/** Outcome of an invitation email: NOT_CONFIGURED when the server has no SMTP settings */
+export type TricountInviteStatus = 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
+
+export interface TricountInviteResultDTO {
+  status: TricountInviteStatus;
+  email: string;
+  /** Link to the group, to share by hand when the email could not be sent */
+  link: string;
+}
+
+export interface TricountMemberCreatedDTO {
+  id: string;
+  invite: TricountInviteResultDTO | null;
+}
+
+export interface TricountGroupCreatedDTO {
+  id: string;
+  invites: TricountInviteResultDTO[];
+}
