@@ -1,0 +1,132 @@
+import type { Category } from './constants';
+
+/** EXPENSE splits a cost among participants; TRANSFER is money given back to settle up */
+export const TRICOUNT_ENTRY_KINDS = ['EXPENSE', 'TRANSFER'] as const;
+export type TricountEntryKind = (typeof TRICOUNT_ENTRY_KINDS)[number];
+
+export interface TricountMemberDTO {
+  id: string;
+  displayName: string;
+  /** Google account email that may open the group; null for a name-only participant */
+  email: string | null;
+  isOwner: boolean;
+  /** True once someone has logged in with that email */
+  hasJoined: boolean;
+  /** True for the member that is the current viewer */
+  isMe: boolean;
+  /** When on, this member's share of each expense is copied into their own Dashboard */
+  syncToDashboard: boolean;
+}
+
+export interface TricountShareDTO {
+  memberId: string;
+  amount: number;
+}
+
+export interface TricountEntryDTO {
+  id: string;
+  groupId: string;
+  kind: TricountEntryKind;
+  label: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  paidByMemberId: string;
+  /** Budget category used for the Dashboard copy */
+  category: Category;
+  notes: string | null;
+  shares: TricountShareDTO[];
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface TricountBalanceDTO {
+  memberId: string;
+  paid: number;
+  owed: number;
+  /** Positive: the group owes this member; negative: this member owes the group */
+  balance: number;
+}
+
+export interface TricountSettlementDTO {
+  fromMemberId: string;
+  toMemberId: string;
+  amount: number;
+}
+
+export interface TricountGroupSummaryDTO {
+  id: string;
+  name: string;
+  memberCount: number;
+  totalSpent: number;
+  myBalance: number;
+  updatedAt: string;
+}
+
+export interface TricountGroupDTO {
+  id: string;
+  name: string;
+  members: TricountMemberDTO[];
+  entries: TricountEntryDTO[];
+  balances: TricountBalanceDTO[];
+  settlements: TricountSettlementDTO[];
+  totalSpent: number;
+  myMemberId: string;
+}
+
+export interface CreateTricountGroupDTO {
+  name: string;
+  /** How the creator appears in the group */
+  myName: string;
+  members?: { displayName: string; email?: string | null }[];
+}
+
+export interface UpdateTricountGroupDTO {
+  name: string;
+}
+
+export interface CreateTricountMemberDTO {
+  displayName: string;
+  email?: string | null;
+}
+
+export interface UpdateTricountMemberDTO {
+  displayName?: string;
+  email?: string | null;
+  syncToDashboard?: boolean;
+}
+
+export interface TricountEntryInputDTO {
+  kind: TricountEntryKind;
+  label: string;
+  amount: number;
+  date: string;
+  paidByMemberId: string;
+  category?: Category;
+  notes?: string | null;
+  /** Equal split among these members; ignored when customShares is given */
+  participantIds?: string[];
+  /** Explicit amounts per member; must add up to amount */
+  customShares?: TricountShareDTO[];
+}
+
+/** Outcome of an invitation email: NOT_CONFIGURED when the server has no SMTP settings */
+export type TricountInviteStatus = 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
+
+export interface TricountInviteResultDTO {
+  status: TricountInviteStatus;
+  email: string;
+  /** Link to the group, to share by hand when the email could not be sent */
+  link: string;
+  /** Why the email provider refused, when status is FAILED */
+  error?: string;
+}
+
+export interface TricountMemberCreatedDTO {
+  id: string;
+  invite: TricountInviteResultDTO | null;
+}
+
+export interface TricountGroupCreatedDTO {
+  id: string;
+  invites: TricountInviteResultDTO[];
+}
