@@ -221,8 +221,8 @@ export class TricountService {
       groupName: group.name,
       link,
     });
-    const status = await sendMail({ to: member.email!, replyTo: user.email, fromName: inviterName, ...mail });
-    return { status, email: member.email!, link };
+    const result = await sendMail({ to: member.email!, replyTo: user.email, fromName: inviterName, ...mail });
+    return { status: result.status, email: member.email!, link, ...(result.error ? { error: result.error } : {}) };
   }
 
   async updateMember(

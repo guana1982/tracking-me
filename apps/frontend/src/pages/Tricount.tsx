@@ -77,6 +77,7 @@ function InviteNotice({ invite, onClose }: { invite: TricountInviteResultDTO; on
               ? `L'invio email non è ancora configurato: manda tu il link a ${invite.email}.`
               : `Non sono riuscito a inviare l'email a ${invite.email}: manda tu il link.`}
         </p>
+        {invite.error && <p className="mt-1 break-words text-xs opacity-80">Motivo: {invite.error}</p>}
         {!sent && (
           <button type="button" onClick={copy} className="mt-1.5 inline-flex items-center gap-1.5 font-medium underline">
             <Copy className="w-3.5 h-3.5" /> {copied ? 'Link copiato' : 'Copia link di invito'}

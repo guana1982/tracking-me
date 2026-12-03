@@ -43,13 +43,34 @@ export interface MailMessage {
   fromName?: string;
 }
 
-export type MailResult = 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
+export type MailStatus = 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
+
+/** error: the provider's reason when FAILED, safe to show to the inviter (no secrets) */
+export interface MailResult {
+  status: MailStatus;
+  error?: string;
+}
+
+const failed = (error: string): MailResult => {
+  console.error(`Email send failed: ${error}`);
+  return { status: 'FAILED', error };
+};
+
+/** Brevo answers errors as { code, message }: keep the message, fall back to the raw body */
+function brevoError(status: number, body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { message?: string; code?: string };
+    if (parsed.message) return `Brevo ${status}: ${parsed.message}`;
+  } catch {
+    // not JSON
+  }
+  return `Brevo ${status}: ${body.slice(0, 300)}`;
+}
 
 async function sendWithBrevo(apiKey: string, message: MailMessage): Promise<MailResult> {
   const sender = process.env.MAIL_FROM;
   if (!sender) {
-    console.error('Email send failed: BREVO_API_KEY is set but MAIL_FROM (the verified sender) is missing');
-    return 'FAILED';
+    return failed('BREVO_API_KEY è impostata ma manca MAIL_FROM (il mittente verificato su Brevo)');
   }
   try {
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -65,14 +86,10 @@ async function sendWithBrevo(apiKey: string, message: MailMessage): Promise<Mail
       }),
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) {
-      console.error(`Email send failed: Brevo ${response.status} ${await response.text()}`);
-      return 'FAILED';
-    }
-    return 'SENT';
+    if (!response.ok) return failed(brevoError(response.status, await response.text()));
+    return { status: 'SENT' };
   } catch (error) {
-    console.error('Email send failed (Brevo):', error instanceof Error ? error.message : error);
-    return 'FAILED';
+    return failed(`Brevo: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -81,7 +98,7 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
   if (brevoKey) return sendWithBrevo(brevoKey, message);
 
   const transport = getSmtpTransporter();
-  if (!transport) return 'NOT_CONFIGURED';
+  if (!transport) return { status: 'NOT_CONFIGURED' };
   const fromAddress = process.env.MAIL_FROM || process.env.SMTP_USER!;
   try {
     await transport.sendMail({
@@ -92,10 +109,9 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
       text: message.text,
       html: message.html,
     });
-    return 'SENT';
+    return { status: 'SENT' };
   } catch (error) {
-    console.error('Email send failed (SMTP):', error instanceof Error ? error.message : error);
-    return 'FAILED';
+    return failed(`SMTP: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

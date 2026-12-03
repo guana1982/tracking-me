@@ -117,6 +117,8 @@ export interface TricountInviteResultDTO {
   email: string;
   /** Link to the group, to share by hand when the email could not be sent */
   link: string;
+  /** Why the email provider refused, when status is FAILED */
+  error?: string;
 }
 
 export interface TricountMemberCreatedDTO {
