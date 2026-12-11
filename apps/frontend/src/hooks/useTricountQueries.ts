@@ -6,6 +6,7 @@ import type {
   UpdateTricountMemberDTO,
 } from '@budget/shared';
 import { tricountApi } from '../lib/tricountApi';
+import type { ReceiptChange } from '../components/tricount/ReceiptField';
 
 const tricountKeys = {
   all: ['tricount'] as const,
@@ -89,11 +90,29 @@ export function useRemoveTricountMember(groupId: string) {
 export function useSaveTricountEntry(groupId: string) {
   const invalidate = useInvalidateAll();
   return useMutation({
-    mutationFn: async ({ entryId, data }: { entryId?: string; data: TricountEntryInputDTO }) => {
-      if (entryId) await tricountApi.updateEntry(groupId, entryId, data);
-      else await tricountApi.createEntry(groupId, data);
+    mutationFn: async ({
+      entryId,
+      data,
+      receipt = { kind: 'keep' },
+    }: {
+      entryId?: string;
+      data: TricountEntryInputDTO;
+      receipt?: ReceiptChange;
+    }): Promise<{ receiptError: string | null }> => {
+      let id = entryId;
+      if (id) await tricountApi.updateEntry(groupId, id, data);
+      else id = (await tricountApi.createEntry(groupId, data)).id;
+      // The expense is saved by now: a failed photo must not make the sheet
+      // look unsaved, or a second tap on Salva would add the expense twice
+      try {
+        if (receipt.kind === 'set') await tricountApi.uploadReceipt(groupId, id, receipt.upload);
+        if (receipt.kind === 'remove') await tricountApi.deleteReceipt(groupId, id);
+        return { receiptError: null };
+      } catch (error) {
+        return { receiptError: error instanceof Error ? error.message : 'Errore sconosciuto' };
+      }
     },
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 

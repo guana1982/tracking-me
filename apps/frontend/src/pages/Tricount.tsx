@@ -10,6 +10,7 @@ import {
   Copy,
   Loader2,
   Mail,
+  Paperclip,
   Pencil,
   Send,
   Plus,
@@ -335,6 +336,7 @@ function GroupView({ groupId }: { groupId: string }) {
       )}
 
       <EntrySheet
+        groupId={group.id}
         isOpen={sheet !== null}
         onClose={closeSheet}
         members={group.members}
@@ -344,7 +346,17 @@ function GroupView({ groupId }: { groupId: string }) {
         isSaving={saveEntry.isPending}
         isDeleting={deleteEntry.isPending}
         error={errorMessage(saveEntry.error) ?? errorMessage(deleteEntry.error)}
-        onSave={(data) => saveEntry.mutate({ entryId: sheet?.entry?.id, data }, { onSuccess: closeSheet })}
+        onSave={(data, receipt) =>
+          saveEntry.mutate(
+            { entryId: sheet?.entry?.id, data, receipt },
+            {
+              onSuccess: ({ receiptError }) => {
+                closeSheet();
+                if (receiptError) window.alert(`Spesa salvata, ma la foto dello scontrino non è stata salvata: ${receiptError}`);
+              },
+            }
+          )
+        }
         onDelete={
           sheet?.entry
             ? () => {
@@ -457,7 +469,10 @@ function EntriesTab({ group, onOpen }: { group: TricountGroupDTO; onOpen: (entry
                     {isTransfer ? <ArrowRightLeft className="w-4 h-4" /> : <Users className="w-4 h-4" />}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-slate-900">{entry.label}</p>
+                    <p className="flex items-center gap-1.5 font-medium text-slate-900">
+                      <span className="truncate">{entry.label}</span>
+                      {entry.receipt && <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Scontrino allegato" />}
+                    </p>
                     <p className="truncate text-xs text-slate-500">
                       {isTransfer
                         ? `${nameOf(entry.paidByMemberId)} → ${nameOf(entry.shares[0]?.memberId ?? '')}`

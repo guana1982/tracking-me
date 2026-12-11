@@ -10,6 +10,7 @@ import type {
   TricountSplitMode,
 } from '@budget/shared';
 import { Sheet } from '../kitchen/Sheet';
+import { ReceiptField, type ReceiptChange } from './ReceiptField';
 import { cn, formatCurrency, getCategoryLabel } from '../../lib/utils';
 
 const DASHBOARD_CATEGORIES: Category[] = ['NEEDS', 'WANTS', 'EXTRA'];
@@ -77,6 +78,7 @@ export interface EntryDraft {
 }
 
 interface EntrySheetProps {
+  groupId: string;
   isOpen: boolean;
   onClose: () => void;
   members: TricountMemberDTO[];
@@ -86,11 +88,12 @@ interface EntrySheetProps {
   isSaving: boolean;
   isDeleting: boolean;
   error?: string | null;
-  onSave: (data: TricountEntryInputDTO) => void;
+  onSave: (data: TricountEntryInputDTO, receipt: ReceiptChange) => void;
   onDelete?: () => void;
 }
 
 export function EntrySheet({
+  groupId,
   isOpen,
   onClose,
   members,
@@ -100,7 +103,7 @@ export function EntrySheet({
   isSaving,
   isDeleting,
   error,
-  onSave,
+  onSave: saveWithReceipt,
   onDelete,
 }: EntrySheetProps) {
   const [kind, setKind] = useState<TricountEntryKind>('EXPENSE');
@@ -116,10 +119,12 @@ export function EntrySheet({
   const [shareCounts, setShareCounts] = useState<Record<string, string>>({});
   const [percents, setPercents] = useState<Record<string, string>>({});
   const [recipient, setRecipient] = useState('');
+  const [receipt, setReceipt] = useState<ReceiptChange>({ kind: 'keep' });
 
   // Reset the form each time the sheet opens
   useEffect(() => {
     if (!isOpen) return;
+    setReceipt({ kind: 'keep' });
     const allIds = members.map((m) => m.id);
     if (entry) {
       setKind(entry.kind);
@@ -228,6 +233,13 @@ export function EntrySheet({
     Number.isFinite(parsedAmount) &&
     parsedAmount > 0 &&
     (kind === 'TRANSFER' ? Boolean(recipient) && recipient !== paidBy : participants.length > 0 && !splitError);
+
+  // A reimbursement has no receipt: one attached before switching is dropped
+  const onSave = (data: TricountEntryInputDTO) =>
+    saveWithReceipt(
+      data,
+      data.kind === 'TRANSFER' ? (entry?.receipt ? { kind: 'remove' } : { kind: 'keep' }) : receipt
+    );
 
   const handleSave = () => {
     if (!canSave) return;
@@ -448,6 +460,17 @@ export function EntrySheet({
           <p className="text-sm text-slate-600">
             {nameOf(paidBy)} restituisce {Number.isFinite(parsedAmount) ? formatCurrency(parsedAmount) : '…'} a {nameOf(recipient)}. I rimborsi non vanno in Dashboard.
           </p>
+        )}
+
+        {kind === 'EXPENSE' && (
+          <ReceiptField
+            groupId={groupId}
+            entry={entry}
+            change={receipt}
+            onChange={setReceipt}
+            amountIsEmpty={!amount.trim()}
+            onUseAmount={(value) => setAmount(value.toFixed(2).replace('.', ','))}
+          />
         )}
 
         <div>

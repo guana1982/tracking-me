@@ -1177,6 +1177,7 @@ model TricountEntry {
   paidBy            TricountMember  @relation(fields: [paidByMemberId], references: [id], onDelete: NoAction)
   shares            TricountShare[]
   dashboardExpenses Expense[]
+  receipt           TricountReceipt?
 
   @@index([groupId, date])
   @@map("tricount_entries")
@@ -1196,4 +1197,23 @@ model TricountShare {
   @@unique([entryId, memberId])
   @@index([memberId])
   @@map("tricount_shares")
+}
+
+/// Photo of the receipt behind a shared expense, one per expense, visible to
+/// every member of the group. Bytes in Postgres like MilestoneAttachment: the
+/// app has no object storage and the container disk does not survive a deploy.
+/// The browser shrinks each photo to a few hundred KB before uploading.
+model TricountReceipt {
+  id               String   @id @default(cuid())
+  entryId          String   @unique
+  mimeType         String
+  sizeBytes        Int
+  data             Bytes
+  uploadedByUserId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  entry TricountEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@map("tricount_receipts")
 }
