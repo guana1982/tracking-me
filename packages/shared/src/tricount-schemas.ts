@@ -42,6 +42,7 @@ export const updateTricountMemberSchema = z.object({
   email: z.union([emailSchema, z.literal(''), z.null()]).optional()
     .transform((value) => (value === undefined ? undefined : value || null)),
   syncToDashboard: z.boolean().optional(),
+  emailNotifications: z.boolean().optional(),
 });
 
 export const tricountEntryInputSchema = z

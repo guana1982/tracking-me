@@ -23,6 +23,7 @@ import { AppError } from '../lib/error-handler.js';
 import type { AuthUser } from '../auth/auth.middleware.js';
 import { sendMail } from '../lib/mailer.js';
 import { buildInviteEmail, tricountGroupLink } from './tricount-invite.js';
+import { buildEntryEmail, notificationRecipients } from './tricount-notify.js';
 import { monthPeriodService } from './month-period.service.js';
 import { spendingCategoryService } from './spending-category.service.js';
 import {
@@ -249,10 +250,14 @@ export class TricountService {
     if (data.syncToDashboard !== undefined && member.userId !== user.id) {
       throw new AppError('Puoi cambiare solo la tua sincronizzazione con la Dashboard', 403, 'FORBIDDEN');
     }
+    if (data.emailNotifications !== undefined && member.userId !== user.id) {
+      throw new AppError('Puoi cambiare solo le tue notifiche email', 403, 'FORBIDDEN');
+    }
 
     const update: Prisma.TricountMemberUpdateInput = {};
     if (data.displayName !== undefined) update.displayName = data.displayName;
     if (data.syncToDashboard !== undefined) update.syncToDashboard = data.syncToDashboard;
+    if (data.emailNotifications !== undefined) update.emailNotifications = data.emailNotifications;
     if (data.email !== undefined) {
       const email = normalizeEmail(data.email);
       if (email !== member.email) {
@@ -321,7 +326,45 @@ export class TricountService {
     });
     await this.syncEntry(entry.id);
     await this.touch(groupId);
+    // Emails go out in the background: a slow or failing provider never blocks saving
+    void this.notifyNewEntry(entry.id, user).catch((error) =>
+      console.error(`Tricount notification failed: ${error instanceof Error ? error.message : String(error)}`)
+    );
     return { id: entry.id };
+  }
+
+  /** Tell the other members by email that an expense or a reimbursement was added */
+  private async notifyNewEntry(entryId: string, user: AuthUser): Promise<void> {
+    const entry = await prisma.tricountEntry.findUnique({
+      where: { id: entryId },
+      include: { shares: true, group: { include: { members: true } } },
+    });
+    if (!entry) return;
+    const members = entry.group.members;
+    const recipients = notificationRecipients(members, user.id);
+    if (recipients.length === 0) return;
+
+    const nameOf = (memberId: string) => members.find((m) => m.id === memberId)?.displayName ?? 'Qualcuno';
+    const author = members.find((m) => m.userId === user.id);
+    const authorName = author?.displayName || user.name || user.email;
+    const link = tricountGroupLink(process.env.FRONTEND_URL || 'http://localhost:5173', entry.groupId);
+    const kind = entry.kind === 'TRANSFER' ? 'TRANSFER' : 'EXPENSE';
+
+    for (const recipient of recipients) {
+      const mail = buildEntryEmail({
+        kind,
+        authorName,
+        recipientName: recipient.displayName,
+        groupName: entry.group.name,
+        label: entry.label,
+        amount: entry.amount,
+        payerName: nameOf(entry.paidByMemberId),
+        transferToName: kind === 'TRANSFER' && entry.shares[0] ? nameOf(entry.shares[0].memberId) : undefined,
+        myShare: entry.shares.find((s) => s.memberId === recipient.id)?.amount ?? null,
+        link,
+      });
+      await sendMail({ to: recipient.email!, replyTo: user.email, fromName: authorName, ...mail });
+    }
   }
 
   async updateEntry(
@@ -563,6 +606,7 @@ export class TricountService {
       hasJoined: Boolean(member.userId),
       isMe: member.userId === viewerId,
       syncToDashboard: member.syncToDashboard,
+      emailNotifications: member.emailNotifications,
     };
   }
 
