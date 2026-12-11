@@ -592,6 +592,23 @@ function PeopleTab({ group }: { group: TricountGroupDTO }) {
           </span>
         </label>
       )}
+      {me?.email && (
+        <label className="card flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4 rounded border-slate-300"
+            checked={me.emailNotifications}
+            disabled={updateMember.isPending}
+            onChange={(e) => updateMember.mutate({ memberId: me.id, data: { emailNotifications: e.target.checked } })}
+          />
+          <span>
+            <span className="block font-medium text-slate-900">Avvisami via email</span>
+            <span className="block text-xs text-slate-500">
+              Ricevi una email a {me.email} quando qualcun altro aggiunge una spesa o un rimborso in questo gruppo.
+            </span>
+          </span>
+        </label>
+      )}
 
       {invite && <InviteNotice invite={invite} onClose={() => setInvite(null)} />}
 

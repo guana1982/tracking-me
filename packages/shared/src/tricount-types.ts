@@ -30,6 +30,8 @@ export interface TricountMemberDTO {
   isMe: boolean;
   /** When on, this member's share of each expense is copied into their own Dashboard */
   syncToDashboard: boolean;
+  /** When on, this member gets an email when someone else adds an expense or a reimbursement */
+  emailNotifications: boolean;
 }
 
 export interface TricountShareDTO {
@@ -112,6 +114,7 @@ export interface UpdateTricountMemberDTO {
   displayName?: string;
   email?: string | null;
   syncToDashboard?: boolean;
+  emailNotifications?: boolean;
 }
 
 export interface TricountEntryInputDTO {

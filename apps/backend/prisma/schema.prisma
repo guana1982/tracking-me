@@ -1142,6 +1142,8 @@ model TricountMember {
   userId          String?
   // Copy this member's share of each expense into their own Dashboard
   syncToDashboard Boolean  @default(false)
+  // Email this member when someone else adds an expense or a reimbursement
+  emailNotifications Boolean @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
