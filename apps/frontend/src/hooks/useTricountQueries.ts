@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateTricountGroupDTO,
@@ -12,20 +13,47 @@ const tricountKeys = {
   all: ['tricount'] as const,
   groups: ['tricount', 'groups'] as const,
   group: (groupId: string) => ['tricount', 'group', groupId] as const,
+  notifications: ['tricount', 'notifications'] as const,
 };
 
 export function useTricountGroups() {
   return useQuery({ queryKey: tricountKeys.groups, queryFn: tricountApi.listGroups });
 }
 
-/** Polls while open so the other person's new expenses show up without a reload */
+/**
+ * Polls while open so the other person's new expenses show up without a reload.
+ * Each load also marks the group as read on the server, so the bell is refreshed after it.
+ */
 export function useTricountGroup(groupId: string | undefined) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const query = useQuery({
     queryKey: tricountKeys.group(groupId ?? ''),
     queryFn: () => tricountApi.getGroup(groupId!),
     enabled: Boolean(groupId),
     refetchInterval: 30_000,
     retry: false,
+  });
+  useEffect(() => {
+    if (query.dataUpdatedAt) queryClient.invalidateQueries({ queryKey: tricountKeys.notifications });
+  }, [query.dataUpdatedAt, queryClient]);
+  return query;
+}
+
+/** The bell in the header: news from every group, checked every minute */
+export function useTricountNotifications() {
+  return useQuery({
+    queryKey: tricountKeys.notifications,
+    queryFn: tricountApi.listNotifications,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useMarkTricountNotificationsSeen() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (groupId?: string) => tricountApi.markNotificationsSeen(groupId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: tricountKeys.notifications }),
   });
 }
 

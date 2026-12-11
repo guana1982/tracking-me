@@ -11,6 +11,7 @@ import type {
   TricountInviteResultDTO,
   TricountMemberCreatedDTO,
   TricountMemberDTO,
+  TricountNotificationsDTO,
   TricountReceiptMimeType,
   TricountShareDTO,
   TricountSplitMode,
@@ -23,7 +24,7 @@ import { AppError } from '../lib/error-handler.js';
 import type { AuthUser } from '../auth/auth.middleware.js';
 import { sendMail } from '../lib/mailer.js';
 import { buildInviteEmail, tricountGroupLink } from './tricount-invite.js';
-import { buildEntryEmail, notificationRecipients } from './tricount-notify.js';
+import { buildEntryEmail, notificationRecipients, toNotification } from './tricount-notify.js';
 import { monthPeriodService } from './month-period.service.js';
 import { spendingCategoryService } from './spending-category.service.js';
 import {
@@ -45,6 +46,9 @@ const receiptMetaSelect = { mimeType: true, sizeBytes: true, updatedAt: true, up
 type EntryRow = Prisma.TricountEntryGetPayload<{
   include: { shares: true; receipt: { select: typeof receiptMetaSelect } };
 }>;
+
+const NOTIFICATION_WINDOW_DAYS = 30;
+const NOTIFICATION_LIMIT = 30;
 
 const normalizeEmail = (email: string | null | undefined) => (email ? email.trim().toLowerCase() : null);
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
@@ -112,6 +116,8 @@ export class TricountService {
 
   async getGroup(groupId: string, user: AuthUser): Promise<TricountGroupDTO> {
     const me = await this.requireMembership(groupId, user);
+    // Opening a group (and the page's polling while it stays open) clears its news on the bell
+    await prisma.tricountMember.update({ where: { id: me.id }, data: { lastSeenAt: new Date() } });
     const group = await prisma.tricountGroup.findUniqueOrThrow({
       where: { id: groupId },
       include: {
@@ -191,6 +197,54 @@ export class TricountService {
       prisma.tricountEntry.deleteMany({ where: { groupId } }),
       prisma.tricountGroup.delete({ where: { id: groupId } }),
     ]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // In-app bell
+  // ---------------------------------------------------------------------------
+
+  /** Entries others added in the viewer's groups over the last month, newest first */
+  async listNotifications(user: AuthUser): Promise<TricountNotificationsDTO> {
+    await this.claimInvitations(user);
+    const memberships = await prisma.tricountMember.findMany({
+      where: { userId: user.id },
+      include: { group: { include: { members: true } } },
+    });
+    if (memberships.length === 0) return { unreadCount: 0, items: [] };
+
+    const byOthers = { createdByUserId: { not: user.id } };
+    const since = new Date(Date.now() - NOTIFICATION_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const [entries, unreadCount] = await Promise.all([
+      prisma.tricountEntry.findMany({
+        where: { groupId: { in: memberships.map((m) => m.groupId) }, createdAt: { gte: since }, ...byOthers },
+        include: { shares: { select: { memberId: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: NOTIFICATION_LIMIT,
+      }),
+      prisma.tricountEntry.count({
+        where: {
+          ...byOthers,
+          OR: memberships.map((m) => ({ groupId: m.groupId, createdAt: { gt: m.lastSeenAt } })),
+        },
+      }),
+    ]);
+
+    const membershipByGroup = new Map(memberships.map((m) => [m.groupId, m]));
+    return {
+      unreadCount,
+      items: entries.map((entry) => {
+        const membership = membershipByGroup.get(entry.groupId)!;
+        return toNotification(entry, membership.group, membership.lastSeenAt);
+      }),
+    };
+  }
+
+  /** Clear the bell for one group, or for all of them */
+  async markNotificationsSeen(user: AuthUser, groupId?: string): Promise<void> {
+    await prisma.tricountMember.updateMany({
+      where: { userId: user.id, ...(groupId ? { groupId } : {}) },
+      data: { lastSeenAt: new Date() },
+    });
   }
 
   // ---------------------------------------------------------------------------

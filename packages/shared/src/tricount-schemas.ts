@@ -75,3 +75,8 @@ export const tricountEntryInputSchema = z
     path: ['splitMode'],
     message: 'Indica se dividere per quote o per percentuali',
   });
+
+/** Without groupId every group is marked as read */
+export const markTricountNotificationsSeenSchema = z.object({
+  groupId: tricountIdSchema.optional(),
+});

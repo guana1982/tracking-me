@@ -7,6 +7,7 @@ import type {
   TricountMemberCreatedDTO,
   TricountGroupDTO,
   TricountGroupSummaryDTO,
+  TricountNotificationsDTO,
   TricountReceiptDTO,
   UpdateTricountMemberDTO,
   UploadTricountReceiptDTO,
@@ -23,6 +24,10 @@ const remove: RequestInit = { method: 'DELETE' };
 const group = (groupId: string) => `/tricount/groups/${id(groupId)}`;
 
 export const tricountApi = {
+  listNotifications: () => fetchApi<TricountNotificationsDTO>('/tricount/notifications'),
+  markNotificationsSeen: (groupId?: string) =>
+    fetchApi<void>('/tricount/notifications/seen', post(groupId ? { groupId } : {})),
+
   listGroups: () => fetchApi<TricountGroupSummaryDTO[]>('/tricount/groups'),
   getGroup: (groupId: string) => fetchApi<TricountGroupDTO>(group(groupId)),
   createGroup: (data: CreateTricountGroupDTO) => fetchApi<TricountGroupCreatedDTO>('/tricount/groups', post(data)),

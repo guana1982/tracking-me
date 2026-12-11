@@ -1144,6 +1144,8 @@ model TricountMember {
   syncToDashboard Boolean  @default(false)
   // Email this member when someone else adds an expense or a reimbursement
   emailNotifications Boolean @default(true)
+  // Entries others add after this moment show as news on the in-app bell
+  lastSeenAt      DateTime @default(now())
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

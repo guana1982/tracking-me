@@ -19,6 +19,7 @@ import { cn, formatPeriodKey, getCurrentPeriodKey, getAllPeriodsForYear } from '
 import { usePeriods, useDashboard, useLivePeriod } from '../hooks/useQueries';
 import { usePeriodStore } from '../hooks/usePeriod';
 import { QuickAddModal } from './QuickAddModal';
+import { TricountBell } from './tricount/TricountBell';
 import { useAuthStore } from '../stores/authStore';
 
 export function Layout() {
@@ -164,6 +165,8 @@ export function Layout() {
                   <span>Aggiungi spesa</span>
                 </button>
               )}
+
+              <TricountBell />
 
               {/* User Menu */}
               <div className="relative">
