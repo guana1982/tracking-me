@@ -11,6 +11,7 @@ import type {
   TricountInviteResultDTO,
   TricountMemberCreatedDTO,
   TricountMemberDTO,
+  TricountReceiptMimeType,
   TricountShareDTO,
   UpdateTricountMemberDTO,
 } from '@budget/shared';
@@ -35,7 +36,11 @@ import {
 } from './tricount-math.js';
 
 type MemberRow = Prisma.TricountMemberGetPayload<object>;
-type EntryRow = Prisma.TricountEntryGetPayload<{ include: { shares: true } }>;
+/** Receipt metadata only: the photo bytes are fetched one at a time when opened */
+const receiptMetaSelect = { mimeType: true, sizeBytes: true, updatedAt: true, uploadedByUserId: true } as const;
+type EntryRow = Prisma.TricountEntryGetPayload<{
+  include: { shares: true; receipt: { select: typeof receiptMetaSelect } };
+}>;
 
 const normalizeEmail = (email: string | null | undefined) => (email ? email.trim().toLowerCase() : null);
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
@@ -108,13 +113,15 @@ export class TricountService {
       include: {
         members: { orderBy: { createdAt: 'asc' } },
         entries: {
-          include: { shares: true },
+          include: { shares: true, receipt: { select: receiptMetaSelect } },
           orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
         },
       },
     });
 
-    const creatorIds = [...new Set(group.entries.map((e) => e.createdByUserId).filter(Boolean))] as string[];
+    const creatorIds = [
+      ...new Set(group.entries.flatMap((e) => [e.createdByUserId, e.receipt?.uploadedByUserId]).filter(Boolean)),
+    ] as string[];
     const creators = creatorIds.length
       ? await prisma.tricountMember.findMany({ where: { groupId, userId: { in: creatorIds } } })
       : [];
@@ -549,6 +556,16 @@ export class TricountService {
       shares: entry.shares.map((s) => ({ memberId: s.memberId, amount: s.amount })),
       createdByName: entry.createdByUserId ? creatorName.get(entry.createdByUserId) ?? null : null,
       createdAt: entry.createdAt.toISOString(),
+      receipt: entry.receipt
+        ? {
+            mimeType: entry.receipt.mimeType as TricountReceiptMimeType,
+            sizeBytes: entry.receipt.sizeBytes,
+            uploadedAt: entry.receipt.updatedAt.toISOString(),
+            uploadedByName: entry.receipt.uploadedByUserId
+              ? creatorName.get(entry.receipt.uploadedByUserId) ?? null
+              : null,
+          }
+        : null,
     };
   }
 }

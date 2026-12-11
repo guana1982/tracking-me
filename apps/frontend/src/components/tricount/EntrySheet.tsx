@@ -9,6 +9,7 @@ import type {
   TricountMemberDTO,
 } from '@budget/shared';
 import { Sheet } from '../kitchen/Sheet';
+import { ReceiptField, type ReceiptChange } from './ReceiptField';
 import { cn, formatCurrency, getCategoryLabel } from '../../lib/utils';
 
 const DASHBOARD_CATEGORIES: Category[] = ['NEEDS', 'WANTS', 'EXTRA'];
@@ -35,6 +36,7 @@ export interface EntryDraft {
 }
 
 interface EntrySheetProps {
+  groupId: string;
   isOpen: boolean;
   onClose: () => void;
   members: TricountMemberDTO[];
@@ -44,11 +46,12 @@ interface EntrySheetProps {
   isSaving: boolean;
   isDeleting: boolean;
   error?: string | null;
-  onSave: (data: TricountEntryInputDTO) => void;
+  onSave: (data: TricountEntryInputDTO, receipt: ReceiptChange) => void;
   onDelete?: () => void;
 }
 
 export function EntrySheet({
+  groupId,
   isOpen,
   onClose,
   members,
@@ -72,10 +75,12 @@ export function EntrySheet({
   const [custom, setCustom] = useState(false);
   const [customAmounts, setCustomAmounts] = useState<Record<string, string>>({});
   const [recipient, setRecipient] = useState('');
+  const [receipt, setReceipt] = useState<ReceiptChange>({ kind: 'keep' });
 
   // Reset the form each time the sheet opens
   useEffect(() => {
     if (!isOpen) return;
+    setReceipt({ kind: 'keep' });
     const allIds = members.map((m) => m.id);
     if (entry) {
       setKind(entry.kind);
@@ -143,7 +148,8 @@ export function EntrySheet({
       notes: notes.trim() || null,
     };
     if (kind === 'TRANSFER') {
-      onSave({ ...base, participantIds: [recipient] });
+      // A reimbursement has no receipt; one attached before switching is dropped
+      onSave({ ...base, participantIds: [recipient] }, entry?.receipt ? { kind: 'remove' } : { kind: 'keep' });
     } else if (custom) {
       onSave({
         ...base,
@@ -152,9 +158,9 @@ export function EntrySheet({
           memberId,
           amount: parseAmount(customAmounts[memberId] ?? '0') || 0,
         })),
-      });
+      }, receipt);
     } else {
-      onSave({ ...base, category, participantIds: orderedParticipants });
+      onSave({ ...base, category, participantIds: orderedParticipants }, receipt);
     }
   };
 
@@ -305,6 +311,17 @@ export function EntrySheet({
           <p className="text-sm text-slate-600">
             {nameOf(paidBy)} restituisce {Number.isFinite(parsedAmount) ? formatCurrency(parsedAmount) : '…'} a {nameOf(recipient)}. I rimborsi non vanno in Dashboard.
           </p>
+        )}
+
+        {kind === 'EXPENSE' && (
+          <ReceiptField
+            groupId={groupId}
+            entry={entry}
+            change={receipt}
+            onChange={setReceipt}
+            amountIsEmpty={!amount.trim()}
+            onUseAmount={(value) => setAmount(value.toFixed(2).replace('.', ','))}
+          />
         )}
 
         <div>

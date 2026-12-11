@@ -20,3 +20,4 @@ export * from './kitchen-utils';
 export * from './kitchen-schemas';
 export * from './tricount-types';
 export * from './tricount-schemas';
+export * from './tricount-receipt';

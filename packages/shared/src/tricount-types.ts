@@ -1,4 +1,5 @@
 import type { Category } from './constants';
+import type { TricountReceiptDTO } from './tricount-receipt';
 
 /** EXPENSE splits a cost among participants; TRANSFER is money given back to settle up */
 export const TRICOUNT_ENTRY_KINDS = ['EXPENSE', 'TRANSFER'] as const;
@@ -37,6 +38,8 @@ export interface TricountEntryDTO {
   shares: TricountShareDTO[];
   createdByName: string | null;
   createdAt: string;
+  /** Photo of the receipt, when someone attached one (metadata only) */
+  receipt: TricountReceiptDTO | null;
 }
 
 export interface TricountBalanceDTO {
