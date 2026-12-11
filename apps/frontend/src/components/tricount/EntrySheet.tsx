@@ -61,7 +61,7 @@ export function EntrySheet({
   isSaving,
   isDeleting,
   error,
-  onSave,
+  onSave: saveWithReceipt,
   onDelete,
 }: EntrySheetProps) {
   const [kind, setKind] = useState<TricountEntryKind>('EXPENSE');
@@ -137,6 +137,13 @@ export function EntrySheet({
     parsedAmount > 0 &&
     (kind === 'TRANSFER' ? Boolean(recipient) && recipient !== paidBy : participants.length > 0 && !customMismatch);
 
+  // A reimbursement has no receipt: one attached before switching is dropped
+  const onSave = (data: TricountEntryInputDTO) =>
+    saveWithReceipt(
+      data,
+      data.kind === 'TRANSFER' ? (entry?.receipt ? { kind: 'remove' } : { kind: 'keep' }) : receipt
+    );
+
   const handleSave = () => {
     if (!canSave) return;
     const base = {
@@ -148,8 +155,7 @@ export function EntrySheet({
       notes: notes.trim() || null,
     };
     if (kind === 'TRANSFER') {
-      // A reimbursement has no receipt; one attached before switching is dropped
-      onSave({ ...base, participantIds: [recipient] }, entry?.receipt ? { kind: 'remove' } : { kind: 'keep' });
+      onSave({ ...base, participantIds: [recipient] });
     } else if (custom) {
       onSave({
         ...base,
@@ -158,9 +164,9 @@ export function EntrySheet({
           memberId,
           amount: parseAmount(customAmounts[memberId] ?? '0') || 0,
         })),
-      }, receipt);
+      });
     } else {
-      onSave({ ...base, category, participantIds: orderedParticipants }, receipt);
+      onSave({ ...base, category, participantIds: orderedParticipants });
     }
   };
 
