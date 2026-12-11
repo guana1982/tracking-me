@@ -12,6 +12,7 @@ import type {
   TricountMemberCreatedDTO,
   TricountMemberDTO,
   TricountShareDTO,
+  TricountSplitMode,
   UpdateTricountMemberDTO,
 } from '@budget/shared';
 import { DEFAULT_BUDGET_RULE } from '@budget/shared';
@@ -28,6 +29,8 @@ import {
   dashboardCopyFor,
   fromCents,
   normalizeCustomShares,
+  percentagesAddUp,
+  splitByWeights,
   periodKeyForDate,
   splitEqually,
   suggestSettlements,
@@ -302,6 +305,7 @@ export class TricountService {
         amount: prepared.amount,
         date: new Date(`${data.date}T00:00:00.000Z`),
         paidByMemberId: data.paidByMemberId,
+        splitMode: prepared.splitMode,
         category: prepared.category,
         notes: data.notes || null,
         createdByUserId: user.id,
@@ -332,6 +336,7 @@ export class TricountService {
           amount: prepared.amount,
           date: new Date(`${data.date}T00:00:00.000Z`),
           paidByMemberId: data.paidByMemberId,
+          splitMode: prepared.splitMode,
           category: prepared.category,
           notes: data.notes || null,
           shares: { create: prepared.shares },
@@ -461,7 +466,13 @@ export class TricountService {
   private async prepareEntry(
     groupId: string,
     data: TricountEntryInputDTO
-  ): Promise<{ kind: TricountEntryKind; amount: number; category: Category; shares: TricountShareDTO[] }> {
+  ): Promise<{
+    kind: TricountEntryKind;
+    amount: number;
+    category: Category;
+    splitMode: TricountSplitMode;
+    shares: TricountShareDTO[];
+  }> {
     const members = await prisma.tricountMember.findMany({ where: { groupId }, select: { id: true } });
     const memberIds = new Set(members.map((m) => m.id));
     const assertMember = (id: string) => {
@@ -471,6 +482,7 @@ export class TricountService {
     assertMember(data.paidByMemberId);
     const amount = fromCents(toCents(data.amount));
     let shares: TricountShareDTO[];
+    let splitMode: TricountSplitMode = 'EQUAL';
 
     if (data.kind === 'TRANSFER') {
       const recipient = data.participantIds?.[0] ?? data.customShares?.[0]?.memberId;
@@ -480,6 +492,17 @@ export class TricountService {
         throw new AppError('Un rimborso va da una persona a un’altra', 400, 'INVALID_TRANSFER');
       }
       shares = [{ memberId: recipient, amount }];
+    } else if (data.weights && (data.splitMode === 'SHARES' || data.splitMode === 'PERCENT')) {
+      data.weights.forEach((w) => assertMember(w.memberId));
+      const positive = data.weights.filter((w) => w.weight > 0);
+      if (data.splitMode === 'PERCENT' && !percentagesAddUp(positive)) {
+        throw new AppError('Le percentuali devono sommare 100%', 400, 'INVALID_SHARES');
+      }
+      const split = splitByWeights(amount, positive);
+      if (!split) throw new AppError('Scegli almeno un partecipante', 400, 'INVALID_SHARES');
+      shares = split.filter((s) => toCents(s.amount) > 0);
+      if (shares.length === 0) throw new AppError('Importo troppo piccolo da dividere', 400, 'INVALID_SHARES');
+      splitMode = data.splitMode;
     } else if (data.customShares) {
       data.customShares.forEach((s) => assertMember(s.memberId));
       const normalized = normalizeCustomShares(amount, data.customShares);
@@ -487,13 +510,14 @@ export class TricountService {
         throw new AppError("Le quote devono sommare esattamente l'importo", 400, 'INVALID_SHARES');
       }
       shares = normalized;
+      splitMode = 'AMOUNTS';
     } else {
       const ids = data.participantIds ?? [];
       ids.forEach(assertMember);
       shares = splitEqually(amount, ids);
     }
 
-    return { kind: data.kind, amount, category: data.category ?? 'NEEDS', shares };
+    return { kind: data.kind, amount, category: data.category ?? 'NEEDS', splitMode, shares };
   }
 
   private async requireMember(groupId: string, memberId: string): Promise<MemberRow> {
@@ -546,7 +570,8 @@ export class TricountService {
       paidByMemberId: entry.paidByMemberId,
       category: entry.category as Category,
       notes: entry.notes,
-      shares: entry.shares.map((s) => ({ memberId: s.memberId, amount: s.amount })),
+      splitMode: entry.splitMode as TricountSplitMode,
+      shares: entry.shares.map((s) => ({ memberId: s.memberId, amount: s.amount, weight: s.weight })),
       createdByName: entry.createdByUserId ? creatorName.get(entry.createdByUserId) ?? null : null,
       createdAt: entry.createdAt.toISOString(),
     };

@@ -3,6 +3,7 @@ import type {
   TricountSettlementDTO,
   TricountShareDTO,
   TricountType,
+  TricountWeightDTO,
 } from '@budget/shared';
 import { adjustCutoffDayForWeekend } from '../lib/utils.js';
 
@@ -37,6 +38,40 @@ export function normalizeCustomShares(amount: number, shares: TricountShareDTO[]
   return [...byMember.entries()]
     .filter(([, cents]) => cents > 0)
     .map(([memberId, cents]) => ({ memberId, amount: fromCents(cents) }));
+}
+
+/**
+ * Split by weights (shares like 2 + 1, or percentages): each member gets the
+ * floor of their exact cents, and leftover cents go to the largest remainders
+ * (first listed on ties), so the shares always add up to the total.
+ * Members with weight 0 are left out. Returns null when no weight is positive.
+ */
+export function splitByWeights(amount: number, weights: TricountWeightDTO[]): TricountShareDTO[] | null {
+  const byMember = new Map<string, number>();
+  for (const { memberId, weight } of weights) {
+    if (!(weight > 0)) continue;
+    byMember.set(memberId, (byMember.get(memberId) ?? 0) + weight);
+  }
+  const rows = [...byMember.entries()].map(([memberId, weight]) => ({ memberId, weight }));
+  const totalWeight = rows.reduce((sum, r) => sum + r.weight, 0);
+  if (rows.length === 0 || totalWeight <= 0) return null;
+
+  const total = toCents(amount);
+  const exact = rows.map((r) => (total * r.weight) / totalWeight);
+  const cents = exact.map((x) => Math.floor(x + 1e-9));
+  let leftover = total - cents.reduce((sum, c) => sum + c, 0);
+  const order = exact
+    .map((x, index) => ({ index, rest: x - Math.floor(x + 1e-9) }))
+    .sort((a, b) => b.rest - a.rest || a.index - b.index);
+  for (let i = 0; leftover > 0; i = (i + 1) % order.length, leftover--) cents[order[i].index] += 1;
+
+  return rows.map((r, index) => ({ memberId: r.memberId, amount: fromCents(cents[index]), weight: r.weight }));
+}
+
+/** Percentages must add up to 100 (to the hundredth of a point) */
+export function percentagesAddUp(weights: TricountWeightDTO[]): boolean {
+  const total = weights.reduce((sum, w) => sum + Math.round(w.weight * 100), 0);
+  return total === 10_000;
 }
 
 export interface BalanceEntry {

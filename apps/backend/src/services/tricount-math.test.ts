@@ -3,7 +3,9 @@ import {
   computeBalances,
   dashboardCopyFor,
   normalizeCustomShares,
+  percentagesAddUp,
   periodKeyForDate,
+  splitByWeights,
   splitEqually,
   suggestSettlements,
 } from './tricount-math.js';
@@ -94,5 +96,52 @@ describe('dashboardCopyFor', () => {
   it('mirrors the manual Tricount flag', () => {
     expect(dashboardCopyFor('Cena', true, 'Daniele')).toEqual({ label: 'Tricount Io: Cena', tricountType: 'IO' });
     expect(dashboardCopyFor('Cena', false, 'Fra')).toEqual({ label: 'Tricount Fra: Cena', tricountType: 'FRA' });
+  });
+});
+
+describe('splitByWeights', () => {
+  it('splits by shares, 2 + 1', () => {
+    expect(splitByWeights(30, [{ memberId: 'a', weight: 2 }, { memberId: 'b', weight: 1 }])).toEqual([
+      { memberId: 'a', amount: 20, weight: 2 },
+      { memberId: 'b', amount: 10, weight: 1 },
+    ]);
+  });
+
+  it('always adds up to the cent, leftover cents to the largest remainders', () => {
+    const shares = splitByWeights(10, [
+      { memberId: 'a', weight: 1 },
+      { memberId: 'b', weight: 1 },
+      { memberId: 'c', weight: 1 },
+    ])!;
+    expect(shares.map((s) => s.amount)).toEqual([3.34, 3.33, 3.33]);
+
+    const pct = splitByWeights(99.99, [
+      { memberId: 'a', weight: 60 },
+      { memberId: 'b', weight: 25 },
+      { memberId: 'c', weight: 15 },
+    ])!;
+    expect(pct.map((s) => s.amount)).toEqual([59.99, 25, 15]);
+    expect(Math.round(pct.reduce((sum, s) => sum + s.amount * 100, 0))).toBe(9999);
+  });
+
+  it('leaves out members with weight 0 and returns null with no positive weight', () => {
+    expect(splitByWeights(12, [{ memberId: 'a', weight: 3 }, { memberId: 'b', weight: 0 }])).toEqual([
+      { memberId: 'a', amount: 12, weight: 3 },
+    ]);
+    expect(splitByWeights(12, [{ memberId: 'a', weight: 0 }])).toBeNull();
+  });
+
+  it('accepts fractional shares', () => {
+    expect(splitByWeights(25, [{ memberId: 'a', weight: 1.5 }, { memberId: 'b', weight: 1 }])).toEqual([
+      { memberId: 'a', amount: 15, weight: 1.5 },
+      { memberId: 'b', amount: 10, weight: 1 },
+    ]);
+  });
+});
+
+describe('percentagesAddUp', () => {
+  it('requires exactly 100%', () => {
+    expect(percentagesAddUp([{ memberId: 'a', weight: 33.33 }, { memberId: 'b', weight: 66.67 }])).toBe(true);
+    expect(percentagesAddUp([{ memberId: 'a', weight: 50 }, { memberId: 'b', weight: 40 }])).toBe(false);
   });
 });
