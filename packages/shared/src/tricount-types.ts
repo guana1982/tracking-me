@@ -155,3 +155,26 @@ export interface TricountGroupCreatedDTO {
   id: string;
   invites: TricountInviteResultDTO[];
 }
+
+/** One expense or reimbursement someone else added, for the in-app bell */
+export interface TricountNotificationDTO {
+  entryId: string;
+  groupId: string;
+  groupName: string;
+  kind: TricountEntryKind;
+  label: string;
+  amount: number;
+  authorName: string;
+  /** TRANSFER: who paid and who received the money */
+  payerName: string;
+  transferToName: string | null;
+  createdAt: string;
+  /** Added after the viewer last opened that group */
+  unread: boolean;
+}
+
+export interface TricountNotificationsDTO {
+  unreadCount: number;
+  /** Most recent first, unread and recently read */
+  items: TricountNotificationDTO[];
+}

@@ -1,3 +1,4 @@
+import type { TricountNotificationDTO } from '@budget/shared';
 import { escapeHtml } from './tricount-invite.js';
 
 const euro = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
@@ -78,4 +79,45 @@ export function buildEntryEmail(input: EntryEmailInput): { subject: string; text
   </div>
 </body></html>`;
   return { subject, text, html };
+}
+
+interface FeedMember {
+  id: string;
+  displayName: string;
+  userId: string | null;
+}
+
+export interface FeedEntry {
+  id: string;
+  kind: string;
+  label: string;
+  amount: number;
+  paidByMemberId: string;
+  createdByUserId: string | null;
+  createdAt: Date;
+  shares: { memberId: string }[];
+}
+
+/** An entry as the bell shows it: unread when added after the viewer last opened the group */
+export function toNotification(
+  entry: FeedEntry,
+  group: { id: string; name: string; members: FeedMember[] },
+  lastSeenAt: Date
+): TricountNotificationDTO {
+  const nameOf = (memberId: string | undefined) =>
+    group.members.find((m) => m.id === memberId)?.displayName ?? 'Qualcuno';
+  const kind = entry.kind === 'TRANSFER' ? 'TRANSFER' : 'EXPENSE';
+  return {
+    entryId: entry.id,
+    groupId: group.id,
+    groupName: group.name,
+    kind,
+    label: entry.label,
+    amount: entry.amount,
+    authorName: group.members.find((m) => m.userId && m.userId === entry.createdByUserId)?.displayName ?? 'Qualcuno',
+    payerName: nameOf(entry.paidByMemberId),
+    transferToName: kind === 'TRANSFER' ? nameOf(entry.shares[0]?.memberId) : null,
+    createdAt: entry.createdAt.toISOString(),
+    unread: entry.createdAt > lastSeenAt,
+  };
 }

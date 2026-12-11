@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import {
   createTricountGroupSchema,
   createTricountMemberSchema,
+  markTricountNotificationsSeenSchema,
   tricountEntryInputSchema,
   tricountIdSchema,
   updateTricountGroupSchema,
@@ -16,6 +17,20 @@ type EntryParams = { Params: { groupId: string; entryId: string } };
 const tags = ['Tricount'];
 
 export const tricountRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.get('/notifications', {
+    schema: { tags, summary: 'Expenses and reimbursements others added, for the in-app bell' },
+    handler: async (request) => ({ success: true, data: await tricountService.listNotifications(request.authUser!) }),
+  });
+
+  fastify.post('/notifications/seen', {
+    schema: { tags, summary: 'Mark the bell as read, for one group or all of them' },
+    handler: async (request) => {
+      const { groupId } = markTricountNotificationsSeenSchema.parse(request.body ?? {});
+      await tricountService.markNotificationsSeen(request.authUser!, groupId);
+      return { success: true };
+    },
+  });
+
   fastify.get('/groups', {
     schema: { tags, summary: 'Groups the current account belongs to (claims pending invitations)' },
     handler: async (request) => ({ success: true, data: await tricountService.listGroups(request.authUser!) }),
