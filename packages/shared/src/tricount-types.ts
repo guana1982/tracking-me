@@ -4,6 +4,19 @@ import type { Category } from './constants';
 export const TRICOUNT_ENTRY_KINDS = ['EXPENSE', 'TRANSFER'] as const;
 export type TricountEntryKind = (typeof TRICOUNT_ENTRY_KINDS)[number];
 
+/**
+ * How an expense is split: EQUAL among the participants, exact AMOUNTS,
+ * SHARES (weights, e.g. 2 + 1) or PERCENT. Shares always hold the resulting amounts.
+ */
+export const TRICOUNT_SPLIT_MODES = ['EQUAL', 'AMOUNTS', 'SHARES', 'PERCENT'] as const;
+export type TricountSplitMode = (typeof TRICOUNT_SPLIT_MODES)[number];
+
+export interface TricountWeightDTO {
+  memberId: string;
+  /** Number of shares (SHARES) or percentage (PERCENT) */
+  weight: number;
+}
+
 export interface TricountMemberDTO {
   id: string;
   displayName: string;
@@ -21,6 +34,8 @@ export interface TricountMemberDTO {
 export interface TricountShareDTO {
   memberId: string;
   amount: number;
+  /** Shares or percentage this amount came from, for SHARES and PERCENT splits */
+  weight?: number | null;
 }
 
 export interface TricountEntryDTO {
@@ -34,6 +49,7 @@ export interface TricountEntryDTO {
   /** Budget category used for the Dashboard copy */
   category: Category;
   notes: string | null;
+  splitMode: TricountSplitMode;
   shares: TricountShareDTO[];
   createdByName: string | null;
   createdAt: string;
@@ -107,6 +123,9 @@ export interface TricountEntryInputDTO {
   participantIds?: string[];
   /** Explicit amounts per member; must add up to amount */
   customShares?: TricountShareDTO[];
+  /** SHARES or PERCENT split: weights per participant (percentages must add up to 100) */
+  splitMode?: TricountSplitMode;
+  weights?: TricountWeightDTO[];
 }
 
 /** Outcome of an invitation email: NOT_CONFIGURED when the server has no SMTP settings */

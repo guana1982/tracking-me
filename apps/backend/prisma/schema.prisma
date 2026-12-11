@@ -1165,6 +1165,8 @@ model TricountEntry {
   amount          Float
   date            DateTime @db.Date
   paidByMemberId  String
+  // How the shares were entered: EQUAL | AMOUNTS | SHARES | PERCENT (amounts are always stored)
+  splitMode       String   @default("EQUAL")
   category        Category @default(NEEDS) // Budget category of the Dashboard copies
   notes           String?
   createdByUserId String?
@@ -1185,6 +1187,8 @@ model TricountShare {
   entryId  String
   memberId String
   amount   Float
+  // Number of shares (SHARES) or percentage (PERCENT) the amount came from
+  weight   Float?
 
   entry  TricountEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
   member TricountMember @relation(fields: [memberId], references: [id], onDelete: NoAction)

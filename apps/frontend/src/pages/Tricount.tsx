@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   TricountEntryDTO,
+  TricountSplitMode,
   TricountGroupDTO,
   TricountInviteResultDTO,
   TricountMemberDTO,
@@ -410,6 +411,13 @@ function GroupHeader({ group }: { group: TricountGroupDTO }) {
   );
 }
 
+const SPLIT_LABELS: Record<TricountSplitMode, string> = {
+  EQUAL: 'in parti uguali',
+  SHARES: 'per quote',
+  PERCENT: 'in percentuale',
+  AMOUNTS: 'per importi',
+};
+
 function EntriesTab({ group, onOpen }: { group: TricountGroupDTO; onOpen: (entry: TricountEntryDTO) => void }) {
   const nameOf = (id: string) => group.members.find((m) => m.id === id)?.displayName ?? '?';
 
@@ -454,6 +462,7 @@ function EntriesTab({ group, onOpen }: { group: TricountGroupDTO; onOpen: (entry
                       {isTransfer
                         ? `${nameOf(entry.paidByMemberId)} → ${nameOf(entry.shares[0]?.memberId ?? '')}`
                         : `Pagato da ${entry.paidByMemberId === group.myMemberId ? 'me' : nameOf(entry.paidByMemberId)}`}
+                      {!isTransfer && entry.splitMode !== 'EQUAL' && ` · ${SPLIT_LABELS[entry.splitMode]}`}
                       {entry.createdByName && ` · inserita da ${entry.createdByName}`}
                     </p>
                   </div>

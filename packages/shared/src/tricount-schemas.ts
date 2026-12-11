@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { categorySchema } from './schemas';
-import { TRICOUNT_ENTRY_KINDS } from './tricount-types';
+import { TRICOUNT_ENTRY_KINDS, TRICOUNT_SPLIT_MODES } from './tricount-types';
 
 const nameSchema = z.string().trim().min(1, 'Inserisci un nome').max(60);
 const emailSchema = z
@@ -59,8 +59,18 @@ export const tricountEntryInputSchema = z
       .min(1)
       .max(50)
       .optional(),
+    splitMode: z.enum(TRICOUNT_SPLIT_MODES).optional(),
+    weights: z
+      .array(z.object({ memberId: tricountIdSchema, weight: z.number().finite().min(0).max(1_000_000) }))
+      .min(1)
+      .max(50)
+      .optional(),
   })
-  .refine((data) => data.participantIds || data.customShares, {
+  .refine((data) => data.participantIds || data.customShares || data.weights, {
     path: ['participantIds'],
     message: 'Scegli almeno un partecipante',
+  })
+  .refine((data) => !data.weights || data.splitMode === 'SHARES' || data.splitMode === 'PERCENT', {
+    path: ['splitMode'],
+    message: 'Indica se dividere per quote o per percentuali',
   });
