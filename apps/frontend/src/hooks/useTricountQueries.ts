@@ -82,6 +82,15 @@ export function useRenameTricountGroup(groupId: string) {
   });
 }
 
+export function useUpdateTricountGroupNote(groupId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (note: string | null) => tricountApi.updateGroupNote(groupId, note),
+    // The note touches no Dashboard data: refresh only the Tricount queries
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: tricountKeys.all }),
+  });
+}
+
 export function useDeleteTricountGroup() {
   const invalidate = useInvalidateAll();
   return useMutation({

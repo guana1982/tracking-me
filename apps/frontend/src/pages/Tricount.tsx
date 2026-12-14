@@ -13,12 +13,14 @@ import {
   Paperclip,
   Pencil,
   Send,
+  StickyNote,
   Plus,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { TRICOUNT_GROUP_NOTE_MAX_LENGTH } from '@budget/shared';
 import type {
   TricountEntryDTO,
   TricountSplitMode,
@@ -39,6 +41,7 @@ import {
   useSaveTricountEntry,
   useTricountGroup,
   useTricountGroups,
+  useUpdateTricountGroupNote,
   useUpdateTricountMember,
 } from '../hooks/useTricountQueries';
 import { EntrySheet, type EntryDraft } from '../components/tricount/EntrySheet';
@@ -146,6 +149,7 @@ function GroupList() {
                 <p className="text-xs text-slate-500">
                   {group.memberCount} persone · {formatCurrency(group.totalSpent)} spesi
                 </p>
+                {group.note && <p className="mt-0.5 truncate text-xs italic text-slate-400">{group.note}</p>}
               </div>
               <div className="text-right">
                 <p className="text-[11px] text-slate-500">Il mio saldo</p>
@@ -272,6 +276,7 @@ function GroupView({ groupId }: { groupId: string }) {
   return (
     <div className="space-y-4">
       <GroupHeader group={group} />
+      <GroupNote group={group} />
 
       {createdInvites.map((invite) => (
         <InviteNotice
@@ -418,6 +423,103 @@ function GroupHeader({ group }: { group: TricountGroupDTO }) {
             </button>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/** Free-text note about the whole group: every member sees it and can edit it */
+function GroupNote({ group }: { group: TricountGroupDTO }) {
+  const save = useUpdateTricountGroupNote(group.id);
+  const [isEditing, setIsEditing] = useState(false);
+  const [text, setText] = useState('');
+
+  const startEditing = () => {
+    setText(group.note ?? '');
+    save.reset();
+    setIsEditing(true);
+  };
+  const submit = (note: string | null) => save.mutate(note, { onSuccess: () => setIsEditing(false) });
+
+  if (isEditing) {
+    return (
+      <div className="card space-y-2 border-amber-200 bg-amber-50/60">
+        <label htmlFor="tricount-group-note" className="flex items-center gap-1.5 text-xs font-medium text-amber-800">
+          <StickyNote className="w-3.5 h-3.5" /> Nota del gruppo
+        </label>
+        <textarea
+          id="tricount-group-note"
+          className="input min-h-[160px] resize-y bg-white"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={TRICOUNT_GROUP_NOTE_MAX_LENGTH}
+          placeholder="Es. viaggio in Sicilia 10-17 agosto, cassa comune per la spesa, IBAN per i rimborsi..."
+          autoFocus
+        />
+        <p className="text-[11px] text-slate-400">
+          Visibile e modificabile da tutti i partecipanti · {text.length}/{TRICOUNT_GROUP_NOTE_MAX_LENGTH}
+        </p>
+        <div className="flex items-center justify-end gap-2">
+          {group.note && (
+            <button
+              type="button"
+              className="btn btn-secondary mr-auto text-red-600"
+              disabled={save.isPending}
+              onClick={() => {
+                if (window.confirm('Eliminare la nota del gruppo per tutti?')) submit(null);
+              }}
+            >
+              Elimina
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary" disabled={save.isPending} onClick={() => setIsEditing(false)}>
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={save.isPending || text.trim() === (group.note ?? '')}
+            onClick={() => submit(text)}
+          >
+            {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Salva'}
+          </button>
+        </div>
+        {save.error && <p className="text-xs text-red-600">{errorMessage(save.error)}</p>}
+      </div>
+    );
+  }
+
+  if (!group.note) {
+    return (
+      <button
+        type="button"
+        onClick={startEditing}
+        className="flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-200 px-4 py-2.5 text-sm text-slate-500 hover:border-slate-300 hover:bg-slate-50"
+      >
+        <StickyNote className="w-4 h-4" /> Aggiungi una nota al gruppo
+      </button>
+    );
+  }
+
+  return (
+    <div className="card border-amber-200 bg-amber-50/60 py-3">
+      <div className="flex items-start gap-2">
+        <StickyNote className="mt-0.5 w-4 h-4 shrink-0 text-amber-600" />
+        <p className="flex-1 whitespace-pre-wrap break-words text-sm text-slate-700">{group.note}</p>
+        <button
+          type="button"
+          onClick={startEditing}
+          className="-m-1 p-1 rounded-lg text-slate-400 hover:bg-amber-100 hover:text-slate-600"
+          aria-label="Modifica nota"
+        >
+          <Pencil className="w-4 h-4" />
+        </button>
+      </div>
+      {group.noteUpdatedAt && (
+        <p className="mt-1.5 pl-6 text-[11px] text-slate-400">
+          Modificata{group.noteUpdatedByName ? ` da ${group.noteUpdatedByName}` : ''} il{' '}
+          {format(parseISO(group.noteUpdatedAt), "d MMM yyyy 'alle' HH:mm", { locale: it })}
+        </p>
       )}
     </div>
   );

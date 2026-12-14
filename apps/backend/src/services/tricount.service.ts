@@ -106,6 +106,7 @@ export class TricountService {
       return {
         id: group.id,
         name: group.name,
+        note: group.note,
         memberCount: group.members.length,
         totalSpent: this.totalSpent(group.entries),
         myBalance: balances.find((b) => b.memberId === me.id)?.balance ?? 0,
@@ -145,6 +146,10 @@ export class TricountService {
     return {
       id: group.id,
       name: group.name,
+      note: group.note,
+      noteUpdatedAt: group.noteUpdatedAt?.toISOString() ?? null,
+      noteUpdatedByName:
+        group.members.find((m) => m.userId && m.userId === group.noteUpdatedByUserId)?.displayName ?? null,
       members: group.members.map((m) => this.toMemberDTO(m, group.ownerUserId, user.id)),
       entries: group.entries.map((e) => this.toEntryDTO(e, creatorName)),
       balances,
@@ -183,6 +188,17 @@ export class TricountService {
   async renameGroup(groupId: string, user: AuthUser, name: string): Promise<void> {
     await this.requireMembership(groupId, user);
     await prisma.tricountGroup.update({ where: { id: groupId }, data: { name } });
+  }
+
+  /** Any member can write the note; empty text removes it. */
+  async updateGroupNote(groupId: string, user: AuthUser, note: string | null): Promise<void> {
+    await this.requireMembership(groupId, user);
+    await prisma.tricountGroup.update({
+      where: { id: groupId },
+      data: note
+        ? { note, noteUpdatedAt: new Date(), noteUpdatedByUserId: user.id }
+        : { note: null, noteUpdatedAt: null, noteUpdatedByUserId: null },
+    });
   }
 
   /** Owner only. Dashboard copies go with the entries (FK cascade). */

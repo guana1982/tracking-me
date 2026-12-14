@@ -32,6 +32,8 @@ export const tricountApi = {
   getGroup: (groupId: string) => fetchApi<TricountGroupDTO>(group(groupId)),
   createGroup: (data: CreateTricountGroupDTO) => fetchApi<TricountGroupCreatedDTO>('/tricount/groups', post(data)),
   renameGroup: (groupId: string, name: string) => fetchApi<void>(group(groupId), put({ name })),
+  updateGroupNote: (groupId: string, note: string | null) =>
+    fetchApi<void>(`${group(groupId)}/note`, put({ note })),
   deleteGroup: (groupId: string) => fetchApi<void>(group(groupId), remove),
 
   addMember: (groupId: string, data: CreateTricountMemberDTO) =>

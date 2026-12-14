@@ -6,6 +6,7 @@ import {
   tricountEntryInputSchema,
   tricountIdSchema,
   updateTricountGroupSchema,
+  updateTricountGroupNoteSchema,
   updateTricountMemberSchema,
 } from '@budget/shared';
 import { tricountService } from '../services/tricount.service.js';
@@ -59,6 +60,16 @@ export const tricountRoutes: FastifyPluginAsync = async (fastify) => {
       const groupId = tricountIdSchema.parse(request.params.groupId);
       const { name } = updateTricountGroupSchema.parse(request.body);
       await tricountService.renameGroup(groupId, request.authUser!, name);
+      return { success: true };
+    },
+  });
+
+  fastify.put<GroupParams>('/groups/:groupId/note', {
+    schema: { tags, summary: 'Set or clear the free-text note of a group (any member)' },
+    handler: async (request) => {
+      const groupId = tricountIdSchema.parse(request.params.groupId);
+      const { note } = updateTricountGroupNoteSchema.parse(request.body);
+      await tricountService.updateGroupNote(groupId, request.authUser!, note);
       return { success: true };
     },
   });
