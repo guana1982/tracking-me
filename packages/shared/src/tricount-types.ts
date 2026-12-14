@@ -77,6 +77,8 @@ export interface TricountSettlementDTO {
 export interface TricountGroupSummaryDTO {
   id: string;
   name: string;
+  /** Free-text note about the whole group, shared by all members */
+  note: string | null;
   memberCount: number;
   totalSpent: number;
   myBalance: number;
@@ -86,6 +88,10 @@ export interface TricountGroupSummaryDTO {
 export interface TricountGroupDTO {
   id: string;
   name: string;
+  note: string | null;
+  noteUpdatedAt: string | null;
+  /** Who last wrote the note, as they appear in the group */
+  noteUpdatedByName: string | null;
   members: TricountMemberDTO[];
   entries: TricountEntryDTO[];
   balances: TricountBalanceDTO[];
@@ -103,6 +109,11 @@ export interface CreateTricountGroupDTO {
 
 export interface UpdateTricountGroupDTO {
   name: string;
+}
+
+export interface UpdateTricountGroupNoteDTO {
+  /** Blank or null clears the note */
+  note: string | null;
 }
 
 export interface CreateTricountMemberDTO {

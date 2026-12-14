@@ -1121,6 +1121,10 @@ model TricountGroup {
   id          String   @id @default(cuid())
   name        String
   ownerUserId String
+  // Free-text note about the whole group, editable by every member
+  note                String?
+  noteUpdatedAt       DateTime?
+  noteUpdatedByUserId String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

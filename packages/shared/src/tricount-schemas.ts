@@ -32,6 +32,21 @@ export const createTricountGroupSchema = z.object({
 
 export const updateTricountGroupSchema = z.object({ name: nameSchema });
 
+export const TRICOUNT_GROUP_NOTE_MAX_LENGTH = 2000;
+
+/** Blank text clears the note */
+export const updateTricountGroupNoteSchema = z.object({
+  note: z
+    .union([z.string(), z.null()])
+    .transform((value) => value?.trim() || null)
+    .pipe(
+      z
+        .string()
+        .max(TRICOUNT_GROUP_NOTE_MAX_LENGTH, `La nota può avere al massimo ${TRICOUNT_GROUP_NOTE_MAX_LENGTH} caratteri`)
+        .nullable()
+    ),
+});
+
 export const createTricountMemberSchema = z.object({
   displayName: nameSchema,
   email: optionalEmailSchema,
