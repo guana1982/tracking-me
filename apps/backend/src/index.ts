@@ -30,6 +30,7 @@ import { activityRoutes } from './routes/activity.routes.js';
 import { kitchenRoutes } from './routes/kitchen.routes.js';
 import { tricountRoutes } from './routes/tricount.routes.js';
 import { tricountReceiptRoutes } from './routes/tricount-receipt.routes.js';
+import { sharedCalendarRoutes } from './routes/shared-calendar.routes.js';
 import { errorHandler } from './lib/error-handler.js';
 import authPlugin from './auth/auth.plugin.js';
 import { authRoutes } from './auth/auth.routes.js';
@@ -193,6 +194,7 @@ await fastify.register(activityRoutes, { prefix: '/api/activities' });
 await fastify.register(kitchenRoutes, { prefix: '/api/kitchen' });
 await fastify.register(tricountRoutes, { prefix: '/api/tricount' });
 await fastify.register(tricountReceiptRoutes, { prefix: '/api/tricount' });
+await fastify.register(sharedCalendarRoutes, { prefix: '/api/shared-calendars' });
 
 // Graceful shutdown
 const gracefulShutdown = async () => {
