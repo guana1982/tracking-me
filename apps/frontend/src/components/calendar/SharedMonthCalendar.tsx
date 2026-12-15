@@ -1,0 +1,190 @@
+import { type ReactNode, useMemo } from 'react';
+import { addDays, endOfMonth, endOfWeek, format, isSameMonth, startOfMonth, startOfWeek } from 'date-fns';
+import { it } from 'date-fns/locale';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { SharedCalendarColor, SharedCalendarEventDTO } from '@budget/shared';
+import { cn } from '../../lib/utils';
+
+/** Chip, dot and swatch classes for each event colour */
+export const EVENT_COLORS: Record<SharedCalendarColor, { chip: string; dot: string; label: string }> = {
+  blue: { chip: 'bg-blue-100 text-blue-800', dot: 'bg-blue-500', label: 'Blu' },
+  emerald: { chip: 'bg-emerald-100 text-emerald-800', dot: 'bg-emerald-500', label: 'Verde' },
+  amber: { chip: 'bg-amber-100 text-amber-900', dot: 'bg-amber-500', label: 'Giallo' },
+  rose: { chip: 'bg-rose-100 text-rose-800', dot: 'bg-rose-500', label: 'Rosso' },
+  violet: { chip: 'bg-violet-100 text-violet-800', dot: 'bg-violet-500', label: 'Viola' },
+  slate: { chip: 'bg-slate-200 text-slate-800', dot: 'bg-slate-500', label: 'Grigio' },
+};
+
+/** Monday-first weeks covering the whole month, as the grid shows them */
+export function monthGridDays(month: Date): Date[] {
+  const first = startOfWeek(startOfMonth(month), { weekStartsOn: 1 });
+  const last = endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
+  const days: Date[] = [];
+  for (let cursor = first; cursor <= last; cursor = addDays(cursor, 1)) days.push(cursor);
+  return days;
+}
+
+/** Whether an event (one day or a span) falls on a yyyy-MM-dd day */
+export const eventOnDay = (event: SharedCalendarEventDTO, day: string) =>
+  event.date <= day && (event.endDate ?? event.date) >= day;
+
+interface SharedMonthCalendarProps {
+  month: Date;
+  selectedDate: string;
+  today: string;
+  events: SharedCalendarEventDTO[];
+  actions?: ReactNode;
+  onMonthChange: (month: Date) => void;
+  onSelectDate: (date: string) => void;
+  onOpenEvent: (event: SharedCalendarEventDTO) => void;
+}
+
+const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+
+/**
+ * The food diary's month calendar, larger: each day cell lists its events as
+ * coloured chips so the month reads at a glance.
+ */
+export function SharedMonthCalendar({
+  month,
+  selectedDate,
+  today,
+  events,
+  actions,
+  onMonthChange,
+  onSelectDate,
+  onOpenEvent,
+}: SharedMonthCalendarProps) {
+  const days = useMemo(() => monthGridDays(month), [month]);
+  const eventsByDay = useMemo(() => {
+    const map = new Map<string, SharedCalendarEventDTO[]>();
+    for (const day of days) {
+      const key = format(day, 'yyyy-MM-dd');
+      map.set(key, events.filter((event) => eventOnDay(event, key)));
+    }
+    return map;
+  }, [days, events]);
+
+  const goToToday = () => {
+    onMonthChange(startOfMonth(new Date(`${today}T00:00:00`)));
+    onSelectDate(today);
+  };
+
+  return (
+    <section className="card w-full p-3 sm:p-5 lg:p-6" aria-label="Calendario condiviso">
+      {actions && <div className="flex flex-wrap items-center justify-end gap-1.5 mb-1">{actions}</div>}
+
+      <div className="flex items-center justify-between gap-3 mb-3 sm:mb-4">
+        <button
+          type="button"
+          onClick={() => onMonthChange(addDays(startOfMonth(month), -1))}
+          className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"
+          aria-label="Mese precedente"
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+        <div className="text-center">
+          <h2 className="text-base sm:text-xl font-semibold text-slate-900 capitalize">
+            {format(month, 'MMMM yyyy', { locale: it })}
+          </h2>
+          <button type="button" onClick={goToToday} className="mt-0.5 text-xs font-medium text-blue-600 hover:underline">
+            {selectedDate === today && isSameMonth(month, new Date(`${today}T00:00:00`)) ? 'Oggi selezionato' : 'Torna a oggi'}
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => onMonthChange(addDays(endOfMonth(month), 1))}
+          className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"
+          aria-label="Mese successivo"
+        >
+          <ChevronRight className="w-5 h-5" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-0.5 sm:gap-1.5">
+        {WEEKDAYS.map((label) => (
+          <div
+            key={label}
+            className="pb-1 sm:pb-2 text-center text-[9px] sm:text-[11px] font-semibold uppercase tracking-wide text-slate-400"
+          >
+            {label}
+          </div>
+        ))}
+        {days.map((day) => {
+          const value = format(day, 'yyyy-MM-dd');
+          const isSelected = value === selectedDate;
+          const isToday = value === today;
+          const inMonth = isSameMonth(day, month);
+          const dayEvents = eventsByDay.get(value) ?? [];
+          const label = format(day, 'EEEE d MMMM', { locale: it });
+          return (
+            <div
+              key={value}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelectDate(value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectDate(value);
+                }
+              }}
+              aria-label={dayEvents.length ? `${label}, ${dayEvents.length} eventi` : label}
+              aria-current={isSelected ? 'date' : undefined}
+              className={cn(
+                'flex flex-col items-stretch min-h-[68px] sm:min-h-[104px] lg:min-h-[116px] rounded-lg sm:rounded-xl p-0.5 sm:p-1.5 text-left cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
+                isSelected
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : isToday
+                    ? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200'
+                    : inMonth
+                      ? 'text-slate-700 hover:bg-slate-100'
+                      : 'text-slate-300 hover:bg-slate-50'
+              )}
+            >
+              <span className="block text-center text-xs sm:text-sm font-medium leading-5 sm:leading-6">
+                {format(day, 'd')}
+              </span>
+              <div className={cn('mt-0.5 space-y-0.5 min-w-0', !inMonth && 'opacity-50')}>
+                {dayEvents.slice(0, 3).map((event, index) => (
+                  <button
+                    key={event.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenEvent(event);
+                    }}
+                    title={`${event.startTime ? `${event.startTime} ` : ''}${event.title}`}
+                    className={cn(
+                      'w-full truncate rounded sm:rounded-md px-1 sm:px-1.5 py-px sm:py-0.5 text-left text-[9px] sm:text-[11px] font-medium leading-tight hover:brightness-95',
+                      EVENT_COLORS[event.color].chip,
+                      // A phone cell fits two chips and the "+N" line
+                      index === 2 && 'hidden sm:block'
+                    )}
+                  >
+                    {event.startTime && !event.endDate && (
+                      <span className="hidden sm:inline opacity-70 tabular-nums">{event.startTime} </span>
+                    )}
+                    {event.title}
+                  </button>
+                ))}
+                {dayEvents.length > 2 && (
+                  <p
+                    className={cn(
+                      'px-1 text-[9px] sm:text-[11px] font-medium',
+                      isSelected ? 'text-slate-300' : 'text-slate-500',
+                      dayEvents.length === 3 && 'sm:hidden'
+                    )}
+                  >
+                    <span className="sm:hidden">+{dayEvents.length - 2}</span>
+                    <span className="hidden sm:inline">+{dayEvents.length - 3} {dayEvents.length === 4 ? "altro" : "altri"}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

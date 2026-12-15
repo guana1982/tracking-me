@@ -13,13 +13,14 @@ import {
   UtensilsCrossed,
   ShoppingCart,
   Users,
+  CalendarDays,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn, formatPeriodKey, getCurrentPeriodKey, getAllPeriodsForYear } from '../lib/utils';
 import { usePeriods, useDashboard, useLivePeriod } from '../hooks/useQueries';
 import { usePeriodStore } from '../hooks/usePeriod';
 import { QuickAddModal } from './QuickAddModal';
-import { TricountBell } from './tricount/TricountBell';
+import { NotificationBell } from './NotificationBell';
 import { useAuthStore } from '../stores/authStore';
 
 export function Layout() {
@@ -43,8 +44,9 @@ export function Layout() {
   const isFoodPage = location.pathname.startsWith('/food');
   const isKitchenPage = location.pathname.startsWith('/spesa');
   const isTricountPage = location.pathname.startsWith('/tricount');
+  const isCalendarPage = location.pathname.startsWith('/calendario');
   const showBudgetContext =
-    !isCashFlowPage && !isPortfolioPage && !isFoodPage && !isKitchenPage && !isTricountPage;
+    !isCashFlowPage && !isPortfolioPage && !isFoodPage && !isKitchenPage && !isTricountPage && !isCalendarPage;
   const appTitle = isCashFlowPage
     ? 'Net Worth'
     : isPortfolioPage
@@ -55,7 +57,9 @@ export function Layout() {
           ? 'Spesa e menù'
           : isTricountPage
             ? 'Tricount'
-        : 'Budget';
+            : isCalendarPage
+              ? 'Calendario condiviso'
+              : 'Budget';
 
   const budgetRule = dashboard?.budgetRule || { needsPct: 65, wantsPct: 25, savingsPct: 10 };
   const isMonthClosed = dashboard?.monthPeriod?.isClosed ?? false;
@@ -64,6 +68,7 @@ export function Layout() {
     { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { to: '/expenses', icon: Receipt, label: 'Spese' },
     { to: '/tricount', icon: Users, label: 'Tricount' },
+    { to: '/calendario', icon: CalendarDays, label: 'Calendario' },
     { to: '/spesa', icon: ShoppingCart, label: 'Spesa' },
     { to: '/food', icon: UtensilsCrossed, label: 'Diario' },
     { to: '/cash-flow', icon: LineChart, label: 'Cash Flow' },
@@ -166,7 +171,7 @@ export function Layout() {
                 </button>
               )}
 
-              <TricountBell />
+              <NotificationBell />
 
               {/* User Menu */}
               <div className="relative">

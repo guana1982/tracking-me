@@ -56,6 +56,8 @@ model User {
   activities             Activity[]
   tricountGroupsOwned    TricountGroup[]
   tricountMemberships    TricountMember[]
+  sharedCalendarsOwned   SharedCalendar[]
+  sharedCalendarMemberships SharedCalendarMember[]
 
   @@index([googleId])
   @@index([email])
@@ -1224,4 +1226,70 @@ model TricountReceipt {
   entry TricountEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
 
   @@map("tricount_receipts")
+}
+
+/// Month calendar shared with other Google accounts invited by email, like a
+/// Tricount group: access is by membership, not by userId ownership.
+model SharedCalendar {
+  id          String   @id @default(cuid())
+  name        String
+  ownerUserId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner   User                   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  members SharedCalendarMember[]
+  events  SharedCalendarEvent[]
+
+  @@index([ownerUserId])
+  @@map("shared_calendars")
+}
+
+model SharedCalendarMember {
+  id                 String    @id @default(cuid())
+  calendarId         String
+  displayName        String
+  // Lower-cased Google email allowed to open the calendar
+  email              String?
+  // Linked on the first visit of the account with that email
+  userId             String?
+  invitedByUserId    String?
+  // Email this member when someone else adds an event
+  emailNotifications Boolean   @default(true)
+  // Events others add after this moment show as news on the in-app bell;
+  // null until the member opens the calendar, so the invitation itself is news
+  lastSeenAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  calendar SharedCalendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  user     User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([calendarId, email])
+  @@unique([calendarId, userId])
+  @@index([email])
+  @@index([userId])
+  @@map("shared_calendar_members")
+}
+
+model SharedCalendarEvent {
+  id              String    @id @default(cuid())
+  calendarId      String
+  title           String
+  // First and last day (inclusive); endDate null for a one-day event
+  date            DateTime  @db.Date
+  endDate         DateTime? @db.Date
+  // "HH:mm", null for an all-day event
+  startTime       String?
+  endTime         String?
+  color           String    @default("blue")
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  calendar SharedCalendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+
+  @@index([calendarId, date])
+  @@map("shared_calendar_events")
 }

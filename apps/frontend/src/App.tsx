@@ -10,6 +10,7 @@ import { FoodDiary } from './pages/FoodDiary';
 import { FoodTrends } from './pages/FoodTrends';
 import { Kitchen } from './pages/Kitchen';
 import { Tricount } from './pages/Tricount';
+import { SharedCalendar } from './pages/SharedCalendar';
 import { HomeGate } from './pages/MobileHome';
 import { Login } from './pages/Login';
 import { AuthCallback } from './pages/AuthCallback';
@@ -41,6 +42,8 @@ function App() {
         <Route path="spesa" element={<Kitchen />} />
         <Route path="tricount" element={<Tricount />} />
         <Route path="tricount/:groupId" element={<Tricount />} />
+        <Route path="calendario" element={<SharedCalendar />} />
+        <Route path="calendario/:calendarId" element={<SharedCalendar />} />
         {/* The page used to be the activity list; old links and bookmarks land on its replacement */}
         <Route path="activities" element={<Navigate to="/spesa" replace />} />
         <Route path="settings" element={<Settings />} />
