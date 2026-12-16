@@ -634,9 +634,10 @@ function PeopleSheet({ calendar, isOpen, onClose }: { calendar: SharedCalendarDT
               onChange={(e) => updateMember.mutate({ memberId: me.id, data: { emailNotifications: e.target.checked } })}
             />
             <span>
-              <span className="block text-sm font-medium text-slate-900">Avvisami via email</span>
+              <span className="block text-sm font-medium text-slate-900">Avvisami via email e sul telefono</span>
               <span className="block text-xs text-slate-500">
-                Ricevi una email a {me.email} quando qualcun altro aggiunge un evento. La campanella in alto le mostra comunque.
+                Ricevi a {me.email} un invito di calendario per ogni evento aggiunto, modificato o annullato da altri: Google
+                Calendar o il calendario dell'iPhone lo aggiungono e ti avvisano prima. La campanella in alto mostra comunque le novità.
               </span>
             </span>
           </label>

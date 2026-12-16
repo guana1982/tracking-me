@@ -87,21 +87,39 @@ export function buildCalendarInviteEmail(input: CalendarInviteEmailInput): { sub
   return { subject, text, html };
 }
 
+export type CalendarEventAction = 'created' | 'updated' | 'deleted';
+
+const ACTION_VERB: Record<CalendarEventAction, string> = {
+  created: 'ha aggiunto',
+  updated: 'ha modificato',
+  deleted: 'ha annullato',
+};
+
 export interface CalendarEventEmailInput extends EventWhen {
+  /** Defaults to created */
+  action?: CalendarEventAction;
   authorName: string;
   recipientName: string;
   calendarName: string;
   title: string;
   notes: string | null;
   link: string;
+  /** "Add to Google Calendar" fallback, for created and updated events */
+  googleCalendarLink?: string;
 }
 
 /** "Fra ha aggiunto Cena dai nonni · sab 20 dic, 20:00 · Famiglia" */
 export function buildCalendarEventEmail(input: CalendarEventEmailInput): { subject: string; text: string; html: string } {
+  const action = input.action ?? 'created';
   const when = describeEventWhen(input);
-  const headline = `${input.authorName} ha aggiunto ${input.title}`;
+  const headline = `${input.authorName} ${ACTION_VERB[action]} ${input.title}`;
   const subject = `${headline} · ${when} · ${input.calendarName}`;
+  const calendarHint =
+    action === 'deleted'
+      ? "Se l'avevi nel calendario del telefono, viene tolto in automatico."
+      : "L'invito è allegato: Gmail e il calendario del telefono lo aggiungono e ti avvisano prima dell'evento.";
   const optOut = 'Non vuoi più queste email? Disattivale in Persone, nella pagina del calendario.';
+  const googleLink = action === 'deleted' ? undefined : input.googleCalendarLink;
   const text = [
     `Ciao ${input.recipientName},`,
     '',
@@ -109,6 +127,8 @@ export function buildCalendarEventEmail(input: CalendarEventEmailInput): { subje
     `Quando: ${when}`,
     ...(input.notes ? [`Note: ${input.notes}`] : []),
     '',
+    calendarHint,
+    ...(googleLink ? [`Aggiungi a Google Calendar: ${googleLink}`] : []),
     `Apri il calendario: ${input.link}`,
     '',
     optOut,
@@ -120,11 +140,19 @@ export function buildCalendarEventEmail(input: CalendarEventEmailInput): { subje
     when: escapeHtml(when),
     notes: input.notes ? escapeHtml(input.notes) : null,
     link: escapeHtml(input.link),
+    google: googleLink ? escapeHtml(googleLink) : null,
   };
+  const whenStyle = action === 'deleted' ? 'text-decoration:line-through;' : '';
   const html = shell(`    <p style="margin:0 0 12px;font-size:16px">Ciao ${e.recipient},</p>
     <p style="margin:0 0 16px;font-size:16px;line-height:1.5"><strong>${e.headline}</strong> nel calendario <strong>${e.calendar}</strong>.</p>
-    <p style="margin:0 0 6px;font-size:15px;color:#334155">Quando: ${e.when}</p>
+    <p style="margin:0 0 6px;font-size:15px;color:#334155;${whenStyle}">Quando: ${e.when}</p>
     ${e.notes ? `<p style="margin:0 0 6px;font-size:15px;color:#334155;white-space:pre-line">Note: ${e.notes}</p>` : ''}
+    <p style="margin:16px 0 0;font-size:14px;color:#475569;line-height:1.5">${escapeHtml(calendarHint)}</p>
+    ${
+      e.google
+        ? `<p style="margin:12px 0 0"><a href="${e.google}" style="display:inline-block;border:1px solid #cbd5e1;color:#0f172a;text-decoration:none;padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px">Aggiungi a Google Calendar</a></p>`
+        : ''
+    }
     ${button(e.link)}
     <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.5">${escapeHtml(optOut)}</p>`);
   return { subject, text, html };

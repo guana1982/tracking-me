@@ -20,15 +20,21 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/error-handler.js';
 import type { AuthUser } from '../auth/auth.middleware.js';
 import { sendMail } from '../lib/mailer.js';
+import { buildEventIcs, googleCalendarLink, type IcsMethod } from './shared-calendar-ics.js';
 import {
   buildCalendarEventEmail,
   buildCalendarInviteEmail,
   eventEmailRecipients,
+  type CalendarEventAction,
   sharedCalendarLink,
 } from './shared-calendar-mail.js';
 
 type MemberRow = Prisma.SharedCalendarMemberGetPayload<object>;
 type EventRow = Prisma.SharedCalendarEventGetPayload<object>;
+type EventWithCalendar = Prisma.SharedCalendarEventGetPayload<{ include: { calendar: { include: { members: true } } } }>;
+
+const logNoticeError = (error: unknown) =>
+  console.error(`Calendar notification failed: ${error instanceof Error ? error.message : String(error)}`);
 
 const NOTIFICATION_WINDOW_DAYS = 30;
 const NOTIFICATION_LIMIT = 30;
@@ -286,10 +292,7 @@ export class SharedCalendarService {
       data: { calendarId, ...this.eventData(data), createdByUserId: user.id },
     });
     await prisma.sharedCalendar.update({ where: { id: calendarId }, data: { updatedAt: new Date() } });
-    // Emails go out in the background: a slow or failing provider never blocks saving
-    void this.notifyNewEvent(event.id, user).catch((error) =>
-      console.error(`Calendar notification failed: ${error instanceof Error ? error.message : String(error)}`)
-    );
+    this.notifyInBackground(event.id, 'created', user);
     return { id: event.id };
   }
 
@@ -302,12 +305,18 @@ export class SharedCalendarService {
     await this.requireMembership(calendarId, user);
     await this.requireEvent(calendarId, eventId);
     await prisma.sharedCalendarEvent.update({ where: { id: eventId }, data: this.eventData(data) });
+    this.notifyInBackground(eventId, 'updated', user);
   }
 
   async deleteEvent(calendarId: string, eventId: string, user: AuthUser): Promise<void> {
     await this.requireMembership(calendarId, user);
     await this.requireEvent(calendarId, eventId);
+    // Read it before it goes, the cancellation needs its dates and UID
+    const snapshot = await this.loadEventForNotice(eventId);
     await prisma.sharedCalendarEvent.delete({ where: { id: eventId } });
+    if (snapshot) {
+      void this.notifyEvent(snapshot, 'deleted', user).catch(logNoticeError);
+    }
   }
 
   private async requireEvent(calendarId: string, eventId: string): Promise<EventRow> {
@@ -328,31 +337,82 @@ export class SharedCalendarService {
     };
   }
 
-  private async notifyNewEvent(eventId: string, user: AuthUser): Promise<void> {
-    const event = await prisma.sharedCalendarEvent.findUnique({
+  private loadEventForNotice(eventId: string) {
+    return prisma.sharedCalendarEvent.findUnique({
       where: { id: eventId },
       include: { calendar: { include: { members: true } } },
     });
-    if (!event) return;
+  }
+
+  /** Emails go out in the background: a slow or failing provider never blocks saving */
+  private notifyInBackground(eventId: string, action: CalendarEventAction, user: AuthUser): void {
+    void this.loadEventForNotice(eventId)
+      .then((event) => (event ? this.notifyEvent(event, action, user) : undefined))
+      .catch(logNoticeError);
+  }
+
+  /**
+   * Email the other members with a calendar invitation (or its cancellation), so
+   * the event lands in their phone calendar and alerts before it starts.
+   * The creator is the invitation's organizer and gets none; everyone else gets
+   * every version, the person editing included, so their calendar copy stays current.
+   */
+  private async notifyEvent(event: EventWithCalendar, action: CalendarEventAction, user: AuthUser): Promise<void> {
     const members = event.calendar.members;
-    const recipients = eventEmailRecipients(members, user.id);
+    const organizerUserId = event.createdByUserId ?? user.id;
+    const recipients = eventEmailRecipients(members, organizerUserId);
     if (recipients.length === 0) return;
+
     const authorName = members.find((m) => m.userId === user.id)?.displayName || user.name || user.email;
+    const organizerMember = members.find((m) => m.userId === organizerUserId);
+    const organizer = {
+      name: organizerMember?.displayName || authorName,
+      email: organizerMember?.email || process.env.MAIL_FROM || user.email,
+    };
     const link = sharedCalendarLink(frontendUrl(), event.calendarId);
+    const when = {
+      date: dateKey(event.date),
+      endDate: event.endDate ? dateKey(event.endDate) : null,
+      startTime: event.startTime,
+      endTime: event.endTime,
+    };
+    const method: IcsMethod = action === 'deleted' ? 'CANCEL' : 'REQUEST';
+    const stamp = action === 'deleted' ? new Date() : event.updatedAt;
+    // Seconds since creation: grows with every edit, and the cancellation comes after them all
+    const sequence = Math.max(0, Math.floor((stamp.getTime() - event.createdAt.getTime()) / 1000)) + (action === 'deleted' ? 1 : 0);
+    const googleLink = googleCalendarLink({ title: event.title, notes: event.notes, link, ...when });
+
     for (const recipient of recipients) {
       const mail = buildCalendarEventEmail({
+        action,
         authorName,
         recipientName: recipient.displayName,
         calendarName: event.calendar.name,
         title: event.title,
         notes: event.notes,
-        date: dateKey(event.date),
-        endDate: event.endDate ? dateKey(event.endDate) : null,
-        startTime: event.startTime,
-        endTime: event.endTime,
+        link,
+        googleCalendarLink: googleLink,
+        ...when,
+      });
+      const ics = buildEventIcs(method, {
+        id: event.id,
+        title: event.title,
+        notes: event.notes,
+        ...when,
+        sequence,
+        stamp,
+        organizer,
+        attendee: { name: recipient.displayName, email: recipient.email! },
+        calendarName: event.calendar.name,
         link,
       });
-      await sendMail({ to: recipient.email!, replyTo: user.email, fromName: authorName, ...mail });
+      await sendMail({
+        to: recipient.email!,
+        replyTo: user.email,
+        fromName: authorName,
+        ...mail,
+        calendar: { method, content: ics, filename: action === 'deleted' ? 'annullato.ics' : 'invito.ics' },
+      });
     }
   }
 
