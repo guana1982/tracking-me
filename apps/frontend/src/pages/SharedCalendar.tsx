@@ -38,6 +38,7 @@ import {
   useSharedCalendars,
   useUpdateSharedCalendarMember,
 } from '../hooks/useSharedCalendarQueries';
+import { italianHoliday } from '../lib/italianHolidays';
 import { EVENT_COLORS, eventOnDay, monthGridDays, SharedMonthCalendar } from '../components/calendar/SharedMonthCalendar';
 import { EventSheet } from '../components/calendar/EventSheet';
 import { InviteNotice } from '../components/InviteNotice';
@@ -418,8 +419,9 @@ function CalendarHeader({ calendar }: { calendar: SharedCalendarDTO }) {
 
 function eventTime(event: SharedCalendarEventDTO): string {
   if (event.endDate) {
+    const start = format(parseISO(event.date), 'd MMM', { locale: it });
     const end = format(parseISO(event.endDate), 'd MMM', { locale: it });
-    return `${format(parseISO(event.date), 'd MMM', { locale: it })} → ${end}`;
+    return `${start}${event.startTime ? ` ${event.startTime}` : ''} → ${end}${event.endTime ? ` ${event.endTime}` : ''}`;
   }
   if (!event.startTime) return 'Tutto il giorno';
   return event.endTime ? `${event.startTime}–${event.endTime}` : event.startTime;
@@ -437,12 +439,20 @@ function DayAgenda({
   onAdd: () => void;
   onOpen: (event: SharedCalendarEventDTO) => void;
 }) {
+  const holiday = italianHoliday(date);
   return (
     <section className="card p-4" aria-label="Eventi del giorno">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <h3 className="font-semibold text-slate-900 capitalize">
-          {format(parseISO(date), 'EEEE d MMMM', { locale: it })}
-        </h3>
+        <div className="min-w-0">
+          <h3 className="font-semibold text-slate-900 capitalize">
+            {format(parseISO(date), 'EEEE d MMMM', { locale: it })}
+          </h3>
+          {holiday && (
+            <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs font-medium text-rose-600">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-400" /> {holiday}
+            </p>
+          )}
+        </div>
         <button
           type="button"
           onClick={onAdd}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, Check, Loader2, Pencil, Trash2 } from 'lucide-react';
+import { CalendarPlus, Check, Clock, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
@@ -12,6 +12,9 @@ import {
 import { Sheet } from '../kitchen/Sheet';
 import { EVENT_COLORS } from './SharedMonthCalendar';
 import { cn } from '../../lib/utils';
+
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const hhmm = (total: number) => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 
 interface EventSheetProps {
   isOpen: boolean;
@@ -59,6 +62,24 @@ export function EventSheet({
     setColor(event?.color ?? 'blue');
     setNotes(event?.notes ?? '');
   }, [isOpen, event, defaultDate]);
+
+  /** Switching to a timed event proposes 09:00–10:00, which is quicker to adjust than an empty picker */
+  const chooseAllDay = (value: boolean) => {
+    setAllDay(value);
+    if (!value && !startTime) {
+      setStartTime('09:00');
+      if (!endTime) setEndTime('10:00');
+    }
+  };
+
+  /** Keep the length of the event when the start moves */
+  const changeStartTime = (value: string) => {
+    if (value && !multiDay && startTime && endTime && endTime > startTime) {
+      const end = minutes(value) + minutes(endTime) - minutes(startTime);
+      if (end < 24 * 60) setEndTime(hhmm(end));
+    }
+    setStartTime(value);
+  };
 
   const endBeforeStart = multiDay && endDate !== '' && endDate < date;
   const timeBeforeStart = !multiDay && !allDay && startTime && endTime && endTime < startTime;
@@ -143,38 +164,58 @@ export function EventSheet({
         </div>
         {endBeforeStart && <p className="-mt-2 text-sm text-red-600">La fine non può essere prima dell'inizio.</p>}
 
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
-          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-slate-300"
-              checked={allDay}
-              onChange={(e) => setAllDay(e.target.checked)}
-            />
-            Tutto il giorno
-          </label>
-          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-slate-300"
-              checked={multiDay}
-              onChange={(e) => {
-                setMultiDay(e.target.checked);
-                if (e.target.checked && !endDate) setEndDate(date);
-              }}
-            />
-            Più giorni
-          </label>
+        <label className="flex items-center gap-2 -mt-1 text-sm text-slate-700 cursor-pointer w-fit">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-slate-300"
+            checked={multiDay}
+            onChange={(e) => {
+              setMultiDay(e.target.checked);
+              if (e.target.checked && !endDate) setEndDate(date);
+            }}
+          />
+          Più giorni
+        </label>
+
+        <div>
+          <p className="label">Orario</p>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Orario">
+            {[
+              { value: true, label: 'Tutto il giorno' },
+              { value: false, label: 'Con orario' },
+            ].map((option) => (
+              <button
+                key={option.label}
+                type="button"
+                role="radio"
+                aria-checked={allDay === option.value}
+                onClick={() => chooseAllDay(option.value)}
+                className={cn(
+                  'flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium transition',
+                  allDay === option.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                )}
+              >
+                {!option.value && <Clock className="w-3.5 h-3.5" />}
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {!allDay && (
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label" htmlFor="ev-start">Inizio</label>
-              <input id="ev-start" type="time" className="input" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+              <label className="label" htmlFor="ev-start">{multiDay ? 'Inizio (primo giorno)' : 'Dalle'}</label>
+              <input
+                id="ev-start"
+                type="time"
+                className="input"
+                value={startTime}
+                onChange={(e) => changeStartTime(e.target.value)}
+              />
             </div>
             <div>
-              <label className="label" htmlFor="ev-end-time">Fine (facoltativa)</label>
+              <label className="label" htmlFor="ev-end-time">{multiDay ? 'Fine (ultimo giorno)' : 'Alle (facoltativo)'}</label>
               <input id="ev-end-time" type="time" className="input" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
             </div>
           </div>
