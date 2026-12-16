@@ -34,6 +34,18 @@ describe('sendMail', () => {
     });
   });
 
+  it('attaches a calendar invitation as an .ics file on Brevo', async () => {
+    vi.stubEnv('BREVO_API_KEY', 'key-123');
+    vi.stubEnv('MAIL_FROM', 'dan@gmail.com');
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const content = 'BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n';
+    await sendMail({ ...message, calendar: { method: 'REQUEST', content, filename: 'invito.ics' } });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.attachment).toEqual([{ name: 'invito.ics', content: Buffer.from(content).toString('base64') }]);
+  });
+
   it('reports FAILED when Brevo refuses', async () => {
     vi.stubEnv('BREVO_API_KEY', 'key-123');
     vi.stubEnv('MAIL_FROM', 'dan@gmail.com');

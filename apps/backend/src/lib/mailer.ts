@@ -41,6 +41,8 @@ export interface MailMessage {
   html: string;
   replyTo?: string;
   fromName?: string;
+  /** Calendar invitation: Gmail, Google Calendar and iPhone read it and add the event */
+  calendar?: { method: 'REQUEST' | 'CANCEL'; content: string; filename: string };
 }
 
 export type MailStatus = 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
@@ -83,6 +85,14 @@ async function sendWithBrevo(apiKey: string, message: MailMessage): Promise<Mail
         subject: message.subject,
         htmlContent: message.html,
         textContent: message.text,
+        // The API takes no MIME parts: the invitation travels as an .ics attachment
+        ...(message.calendar
+          ? {
+              attachment: [
+                { name: message.calendar.filename, content: Buffer.from(message.calendar.content).toString('base64') },
+              ],
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(15_000),
     });
@@ -108,6 +118,16 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
       subject: message.subject,
       text: message.text,
       html: message.html,
+      ...(message.calendar
+        ? {
+            // text/calendar;method=... alternative part plus the same file attached
+            icalEvent: {
+              method: message.calendar.method,
+              filename: message.calendar.filename,
+              content: message.calendar.content,
+            },
+          }
+        : {}),
     });
     return { status: 'SENT' };
   } catch (error) {
