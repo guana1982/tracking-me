@@ -15,6 +15,7 @@ export const sharedCalendarKeys = {
   events: (calendarId: string, from: string, to: string) =>
     ['shared-calendars', 'events', calendarId, from, to] as const,
   notifications: ['shared-calendars', 'notifications'] as const,
+  feed: (calendarId: string) => ['shared-calendars', 'feed', calendarId] as const,
 };
 
 export function useSharedCalendars() {
@@ -141,5 +142,23 @@ export function useDeleteSharedCalendarEvent(calendarId: string) {
   return useMutation({
     mutationFn: (eventId: string) => sharedCalendarApi.deleteEvent(calendarId, eventId),
     onSuccess: invalidate,
+  });
+}
+
+/** My subscription link; only fetched when the sheet opens (it creates the link the first time) */
+export function useSharedCalendarFeed(calendarId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sharedCalendarKeys.feed(calendarId),
+    queryFn: () => sharedCalendarApi.getFeed(calendarId),
+    enabled,
+    staleTime: Infinity,
+  });
+}
+
+export function useResetSharedCalendarFeed(calendarId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => sharedCalendarApi.resetFeed(calendarId),
+    onSuccess: (feed) => queryClient.setQueryData(sharedCalendarKeys.feed(calendarId), feed),
   });
 }

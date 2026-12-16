@@ -134,3 +134,21 @@ describe('event emails by action', () => {
     expect(mail.html).not.toContain('Aggiungi a Google Calendar');
   });
 });
+
+describe('buildFeedIcs', () => {
+  it('publishes every event with its alarm under the calendar name', async () => {
+    const { buildFeedIcs } = await import('./shared-calendar-ics.js');
+    const text = unfold(
+      buildFeedIcs('Famiglia, casa', [base, { ...base, id: 'evt2', startTime: null, endDate: '2026-12-21' }])
+    );
+    expect(text).toContain('METHOD:PUBLISH');
+    expect(text).toContain('X-WR-CALNAME:Famiglia\\, casa');
+    expect(text).toContain('REFRESH-INTERVAL;VALUE=DURATION:PT1H');
+    expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(text.match(/BEGIN:VALARM/g)).toHaveLength(2);
+    expect(text).toContain('UID:evt2@tracking-me.calendario');
+    expect(text).toContain('DTEND;VALUE=DATE:20261222');
+    expect(text).not.toContain('ORGANIZER');
+    expect(text).not.toContain('ATTENDEE');
+  });
+});

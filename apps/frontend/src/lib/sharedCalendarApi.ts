@@ -5,6 +5,7 @@ import type {
   SharedCalendarDTO,
   SharedCalendarEventDTO,
   SharedCalendarEventInputDTO,
+  SharedCalendarFeedDTO,
   SharedCalendarInviteResultDTO,
   SharedCalendarMemberCreatedDTO,
   SharedCalendarNotificationsDTO,
@@ -38,6 +39,9 @@ export const sharedCalendarApi = {
     fetchApi<SharedCalendarInviteResultDTO>(`${calendar(calendarId)}/members/${id(memberId)}/invite`, post({})),
   removeMember: (calendarId: string, memberId: string) =>
     fetchApi<void>(`${calendar(calendarId)}/members/${id(memberId)}`, remove),
+
+  getFeed: (calendarId: string) => fetchApi<SharedCalendarFeedDTO>(`${calendar(calendarId)}/feed`),
+  resetFeed: (calendarId: string) => fetchApi<SharedCalendarFeedDTO>(`${calendar(calendarId)}/feed/reset`, post({})),
 
   listEvents: (calendarId: string, from: string, to: string) =>
     fetchApi<SharedCalendarEventDTO[]>(`${calendar(calendarId)}/events?from=${from}&to=${to}`),

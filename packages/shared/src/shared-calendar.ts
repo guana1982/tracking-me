@@ -102,6 +102,16 @@ export interface SharedCalendarMemberCreatedDTO {
   invite: SharedCalendarInviteResultDTO;
 }
 
+/** Personal subscription link: phone calendars read the events from it and refresh on their own */
+export interface SharedCalendarFeedDTO {
+  /** https://…/ical/calendario/<token>.ics */
+  url: string;
+  /** Same feed as webcal://, which opens the subscribe dialog on iPhone and Mac */
+  webcalUrl: string;
+  /** Opens Google Calendar on the web with "add this calendar" */
+  googleUrl: string;
+}
+
 /** An invitation to a calendar, or an event someone else added, for the in-app bell */
 export interface SharedCalendarNotificationDTO {
   /** Event id, or member id for an invitation */

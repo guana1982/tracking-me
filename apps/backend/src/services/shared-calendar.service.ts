@@ -6,6 +6,7 @@ import type {
   SharedCalendarDTO,
   SharedCalendarEventDTO,
   SharedCalendarEventInputDTO,
+  SharedCalendarFeedDTO,
   SharedCalendarInviteResultDTO,
   SharedCalendarMemberCreatedDTO,
   SharedCalendarMemberDTO,
@@ -20,7 +21,8 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/error-handler.js';
 import type { AuthUser } from '../auth/auth.middleware.js';
 import { sendMail } from '../lib/mailer.js';
-import { buildEventIcs, googleCalendarLink, type IcsMethod } from './shared-calendar-ics.js';
+import { randomBytes } from 'node:crypto';
+import { buildEventIcs, buildFeedIcs, googleCalendarLink, type IcsMethod } from './shared-calendar-ics.js';
 import {
   buildCalendarEventEmail,
   buildCalendarInviteEmail,
@@ -33,6 +35,12 @@ type MemberRow = Prisma.SharedCalendarMemberGetPayload<object>;
 type EventRow = Prisma.SharedCalendarEventGetPayload<object>;
 type EventWithCalendar = Prisma.SharedCalendarEventGetPayload<{ include: { calendar: { include: { members: true } } } }>;
 
+export function feedLinks(apiBaseUrl: string, token: string): SharedCalendarFeedDTO {
+  const url = `${apiBaseUrl.replace(/\/+$/, '')}/ical/calendario/${token}.ics`;
+  const webcalUrl = url.replace(/^https?:/, 'webcal:');
+  return { url, webcalUrl, googleUrl: `https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcalUrl)}` };
+}
+
 const logNoticeError = (error: unknown) =>
   console.error(`Calendar notification failed: ${error instanceof Error ? error.message : String(error)}`);
 
@@ -40,6 +48,11 @@ const NOTIFICATION_WINDOW_DAYS = 30;
 const NOTIFICATION_LIMIT = 30;
 
 const normalizeEmail = (email: string | null | undefined) => (email ? email.trim().toLowerCase() : null);
+/** Events from this many days ago on go into the subscription feed */
+const FEED_PAST_DAYS = 90;
+const FEED_MAX_EVENTS = 2000;
+const newFeedToken = () => randomBytes(24).toString('base64url');
+
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
 const toDate = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const frontendUrl = () => process.env.FRONTEND_URL || 'http://localhost:5173';
@@ -414,6 +427,62 @@ export class SharedCalendarService {
         calendar: { method, content: ics, filename: action === 'deleted' ? 'annullato.ics' : 'invito.ics' },
       });
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // iCal subscription feed
+  // ---------------------------------------------------------------------------
+
+  /** The member's personal subscription link, created on first ask */
+  async getFeed(calendarId: string, user: AuthUser, apiBaseUrl: string): Promise<SharedCalendarFeedDTO> {
+    const member = await this.requireMembership(calendarId, user);
+    const token =
+      member.feedToken ??
+      (await prisma.sharedCalendarMember.update({ where: { id: member.id }, data: { feedToken: newFeedToken() } }))
+        .feedToken!;
+    return feedLinks(apiBaseUrl, token);
+  }
+
+  /** A new secret: phones subscribed with the old link stop receiving events */
+  async resetFeed(calendarId: string, user: AuthUser, apiBaseUrl: string): Promise<SharedCalendarFeedDTO> {
+    const member = await this.requireMembership(calendarId, user);
+    const { feedToken } = await prisma.sharedCalendarMember.update({
+      where: { id: member.id },
+      data: { feedToken: newFeedToken() },
+    });
+    return feedLinks(apiBaseUrl, feedToken!);
+  }
+
+  /** The .ics body for a secret token, or null when the token is unknown (or the member was removed) */
+  async renderFeed(token: string): Promise<string | null> {
+    const member = await prisma.sharedCalendarMember.findUnique({
+      where: { feedToken: token },
+      include: { calendar: true },
+    });
+    if (!member) return null;
+    const since = toDate(dateKey(new Date(Date.now() - FEED_PAST_DAYS * 24 * 60 * 60 * 1000)));
+    const events = await prisma.sharedCalendarEvent.findMany({
+      where: { calendarId: member.calendarId, OR: [{ date: { gte: since } }, { endDate: { gte: since } }] },
+      orderBy: { date: 'asc' },
+      take: FEED_MAX_EVENTS,
+    });
+    const link = sharedCalendarLink(frontendUrl(), member.calendarId);
+    return buildFeedIcs(
+      member.calendar.name,
+      events.map((e) => ({
+        id: e.id,
+        title: e.title,
+        notes: e.notes,
+        date: dateKey(e.date),
+        endDate: e.endDate ? dateKey(e.endDate) : null,
+        startTime: e.startTime,
+        endTime: e.endTime,
+        sequence: Math.max(0, Math.floor((e.updatedAt.getTime() - e.createdAt.getTime()) / 1000)),
+        stamp: e.updatedAt,
+        calendarName: member.calendar.name,
+        link,
+      }))
+    );
   }
 
   // ---------------------------------------------------------------------------

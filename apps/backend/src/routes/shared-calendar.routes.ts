@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import {
   createSharedCalendarMemberSchema,
   createSharedCalendarSchema,
@@ -16,9 +16,35 @@ type MemberParams = { Params: { calendarId: string; memberId: string } };
 type EventParams = { Params: { calendarId: string; eventId: string } };
 
 const tags = ['Shared calendars'];
+
+/** Public origin of this API as the browser reached it (Railway terminates TLS in front of us) */
+export function apiBaseUrl(request: FastifyRequest): string {
+  const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.split(',')[0]?.trim();
+  const configured = process.env.PUBLIC_API_URL;
+  if (configured) return configured.replace(/\/+$/, '');
+  const proto = first(request.headers['x-forwarded-proto']) || request.protocol;
+  const host = first(request.headers['x-forwarded-host']) || request.headers.host;
+  return `${proto}://${host}`;
+}
 const calendarIdOf = (params: { calendarId: string }) => sharedCalendarIdSchema.parse(params.calendarId);
 
 export const sharedCalendarRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.get<CalendarParams>('/:calendarId/feed', {
+    schema: { tags, summary: 'My iCal subscription link for this calendar (created on first ask)' },
+    handler: async (request) => ({
+      success: true,
+      data: await sharedCalendarService.getFeed(calendarIdOf(request.params), request.authUser!, apiBaseUrl(request)),
+    }),
+  });
+
+  fastify.post<CalendarParams>('/:calendarId/feed/reset', {
+    schema: { tags, summary: 'Replace my iCal link: the old one stops working' },
+    handler: async (request) => ({
+      success: true,
+      data: await sharedCalendarService.resetFeed(calendarIdOf(request.params), request.authUser!, apiBaseUrl(request)),
+    }),
+  });
+
   fastify.get('/notifications', {
     schema: { tags, summary: 'Invitations and events others added, for the in-app bell' },
     handler: async (request) => ({
@@ -156,6 +182,28 @@ export const sharedCalendarRoutes: FastifyPluginAsync = async (fastify) => {
       const eventId = sharedCalendarIdSchema.parse(request.params.eventId);
       await sharedCalendarService.deleteEvent(calendarIdOf(request.params), eventId, request.authUser!);
       return { success: true };
+    },
+  });
+};
+
+const FEED_FILE = /^([A-Za-z0-9_-]{20,64})\.ics$/;
+
+/**
+ * Public, no login: phone calendars fetch the feed on their own. The secret token
+ * in the path is the only key, so unknown tokens get a plain 404.
+ */
+export const sharedCalendarFeedRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.get<{ Params: { file: string } }>('/calendario/:file', {
+    schema: { tags, summary: 'iCal feed of a shared calendar, by secret token' },
+    handler: async (request, reply) => {
+      const token = FEED_FILE.exec(request.params.file)?.[1];
+      const body = token ? await sharedCalendarService.renderFeed(token) : null;
+      if (!body) return reply.status(404).type('text/plain; charset=utf-8').send('Calendario non trovato');
+      return reply
+        .header('cache-control', 'private, max-age=300')
+        .header('content-disposition', 'inline; filename="calendario.ics"')
+        .type('text/calendar; charset=utf-8')
+        .send(body);
     },
   });
 };
