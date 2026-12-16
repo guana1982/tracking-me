@@ -114,3 +114,13 @@ describe('shared calendar emails', () => {
     expect(eventEmailRecipients(members, 'u1').map((m) => m.id)).toEqual(['b', 'd']);
   });
 });
+
+describe('feedLinks', () => {
+  it('builds the https, webcal and Google subscribe links from the API origin', async () => {
+    const { feedLinks } = await import('./shared-calendar.service.js');
+    const links = feedLinks('https://api.example.com/', 'tok_123');
+    expect(links.url).toBe('https://api.example.com/ical/calendario/tok_123.ics');
+    expect(links.webcalUrl).toBe('webcal://api.example.com/ical/calendario/tok_123.ics');
+    expect(new URL(links.googleUrl).searchParams.get('cid')).toBe(links.webcalUrl);
+  });
+});

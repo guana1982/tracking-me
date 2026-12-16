@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Send,
+  Smartphone,
   Trash2,
   UserPlus,
   Users,
@@ -41,6 +42,7 @@ import {
 import { italianHoliday } from '../lib/italianHolidays';
 import { EVENT_COLORS, eventOnDay, monthGridDays, SharedMonthCalendar } from '../components/calendar/SharedMonthCalendar';
 import { EventSheet } from '../components/calendar/EventSheet';
+import { SubscribeSheet } from '../components/calendar/SubscribeSheet';
 import { InviteNotice } from '../components/InviteNotice';
 import { Sheet } from '../components/kitchen/Sheet';
 
@@ -203,6 +205,7 @@ function CalendarView({ calendarId }: { calendarId: string }) {
   const [selectedDate, setSelectedDate] = useState(today);
   const [sheet, setSheet] = useState<{ event?: SharedCalendarEventDTO; date: string } | null>(null);
   const [isPeopleOpen, setIsPeopleOpen] = useState(false);
+  const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
   const [invites, setInvites] = useState<SharedCalendarInviteResultDTO[]>(
     () => (location.state as { invites?: SharedCalendarInviteResultDTO[] } | null)?.invites ?? []
   );
@@ -277,6 +280,16 @@ function CalendarView({ calendarId }: { calendarId: string }) {
             <>
               <button
                 type="button"
+                onClick={() => setIsSubscribeOpen(true)}
+                className="btn btn-secondary min-h-9 px-2.5 text-xs flex items-center gap-1.5"
+                aria-label="Aggiungi al calendario del telefono"
+                title="Aggiungi al calendario del telefono"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sul telefono</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setIsPeopleOpen(true)}
                 className="btn btn-secondary min-h-9 px-2.5 text-xs flex items-center gap-1.5"
               >
@@ -341,6 +354,12 @@ function CalendarView({ calendarId }: { calendarId: string }) {
       />
 
       <PeopleSheet calendar={calendar} isOpen={isPeopleOpen} onClose={() => setIsPeopleOpen(false)} />
+      <SubscribeSheet
+        calendarId={calendar.id}
+        calendarName={calendar.name}
+        isOpen={isSubscribeOpen}
+        onClose={() => setIsSubscribeOpen(false)}
+      />
     </div>
   );
 }

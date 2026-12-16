@@ -1259,6 +1259,8 @@ model SharedCalendarMember {
   // Events others add after this moment show as news on the in-app bell;
   // null until the member opens the calendar, so the invitation itself is news
   lastSeenAt         DateTime?
+  // Secret of this member's iCal subscription link, null until first asked for
+  feedToken          String?   @unique
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

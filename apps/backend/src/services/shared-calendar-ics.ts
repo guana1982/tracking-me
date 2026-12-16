@@ -118,20 +118,17 @@ export function eventUid(eventId: string): string {
   return `${eventId}@tracking-me.calendario`;
 }
 
-/** A whole VCALENDAR for one recipient, CRLF line endings */
-export function buildEventIcs(method: IcsMethod, event: IcsEventInput): string {
+type VeventInput = Pick<IcsEventInput, 'id' | 'title' | 'notes' | 'date' | 'endDate' | 'startTime' | 'endTime' | 'sequence' | 'stamp' | 'calendarName' | 'link'>;
+
+function veventLines(
+  event: VeventInput,
+  options: { cancelled?: boolean; organizer?: IcsEventInput['organizer']; attendee?: IcsEventInput['attendee'] } = {}
+): string[] {
   const span = eventSpan(event);
   const when = (name: 'DTSTART' | 'DTEND', value: string) =>
     span.allDay ? `${name};VALUE=DATE:${value}` : `${name};TZID=${ICS_TIMEZONE}:${value}`;
   const description = [event.notes, `Calendario "${event.calendarName}": ${event.link}`].filter(Boolean).join('\n\n');
-
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'PRODID:-//Tracking Me//Calendario condiviso//IT',
-    'VERSION:2.0',
-    'CALSCALE:GREGORIAN',
-    `METHOD:${method}`,
-    ...(span.allDay ? [] : VTIMEZONE_ROME),
+  return [
     'BEGIN:VEVENT',
     `UID:${eventUid(event.id)}`,
     `SEQUENCE:${event.sequence}`,
@@ -141,13 +138,19 @@ export function buildEventIcs(method: IcsMethod, event: IcsEventInput): string {
     `SUMMARY:${escapeIcsText(event.title)}`,
     `DESCRIPTION:${escapeIcsText(description)}`,
     `URL:${event.link}`,
-    `ORGANIZER;CN=${quoteParam(event.organizer.name)}:mailto:${event.organizer.email}`,
-    `ATTENDEE;CN=${quoteParam(event.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=${
-      method === 'CANCEL' ? 'DECLINED' : 'ACCEPTED'
-    };RSVP=FALSE:mailto:${event.attendee.email}`,
-    `STATUS:${method === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED'}`,
+    ...(options.organizer
+      ? [`ORGANIZER;CN=${quoteParam(options.organizer.name)}:mailto:${options.organizer.email}`]
+      : []),
+    ...(options.attendee
+      ? [
+          `ATTENDEE;CN=${quoteParam(options.attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=${
+            options.cancelled ? 'DECLINED' : 'ACCEPTED'
+          };RSVP=FALSE:mailto:${options.attendee.email}`,
+        ]
+      : []),
+    `STATUS:${options.cancelled ? 'CANCELLED' : 'CONFIRMED'}`,
     'TRANSP:OPAQUE',
-    ...(method === 'CANCEL'
+    ...(options.cancelled
       ? []
       : [
           'BEGIN:VALARM',
@@ -158,9 +161,42 @@ export function buildEventIcs(method: IcsMethod, event: IcsEventInput): string {
           'END:VALARM',
         ]),
     'END:VEVENT',
-    'END:VCALENDAR',
   ];
-  return lines.map(foldIcsLine).join('\r\n') + '\r\n';
+}
+
+const finish = (lines: string[]) => lines.map(foldIcsLine).join('\r\n') + '\r\n';
+const header = (method: string) => [
+  'BEGIN:VCALENDAR',
+  'PRODID:-//Tracking Me//Calendario condiviso//IT',
+  'VERSION:2.0',
+  'CALSCALE:GREGORIAN',
+  `METHOD:${method}`,
+];
+
+/** A whole VCALENDAR for one recipient, CRLF line endings */
+export function buildEventIcs(method: IcsMethod, event: IcsEventInput): string {
+  const cancelled = method === 'CANCEL';
+  return finish([
+    ...header(method),
+    ...(eventSpan(event).allDay ? [] : VTIMEZONE_ROME),
+    ...veventLines(event, { cancelled, organizer: event.organizer, attendee: event.attendee }),
+    'END:VCALENDAR',
+  ]);
+}
+
+/** Subscription feed of a whole calendar, read and refreshed by phone calendars */
+export function buildFeedIcs(calendarName: string, events: VeventInput[]): string {
+  return finish([
+    ...header('PUBLISH'),
+    `X-WR-CALNAME:${escapeIcsText(calendarName)}`,
+    `X-WR-TIMEZONE:${ICS_TIMEZONE}`,
+    // Hints for how often to check again (Apple honours them, Google polls on its own schedule)
+    'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
+    'X-PUBLISHED-TTL:PT1H',
+    ...VTIMEZONE_ROME,
+    ...events.flatMap((event) => veventLines(event)),
+    'END:VCALENDAR',
+  ]);
 }
 
 /** One-tap "add to Google Calendar" link, for when the mail app does not read the invite */
