@@ -4,6 +4,7 @@ import { it } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { SharedCalendarColor, SharedCalendarEventDTO } from '@budget/shared';
 import { cn } from '../../lib/utils';
+import { italianHoliday } from '../../lib/italianHolidays';
 
 /** Chip, dot and swatch classes for each event colour */
 export const EVENT_COLORS: Record<SharedCalendarColor, { chip: string; dot: string; label: string }> = {
@@ -27,6 +28,14 @@ export function monthGridDays(month: Date): Date[] {
 /** Whether an event (one day or a span) falls on a yyyy-MM-dd day */
 export const eventOnDay = (event: SharedCalendarEventDTO, day: string) =>
   event.date <= day && (event.endDate ?? event.date) >= day;
+
+/** Time shown on a chip: the start on the first day, the end on the last day of a span */
+function chipTime(event: SharedCalendarEventDTO, day: string): string | null {
+  if (!event.startTime) return null;
+  if (day === event.date) return event.startTime;
+  if (event.endTime && day === event.endDate) return `→${event.endTime}`;
+  return null;
+}
 
 interface SharedMonthCalendarProps {
   month: Date;
@@ -116,7 +125,9 @@ export function SharedMonthCalendar({
           const isToday = value === today;
           const inMonth = isSameMonth(day, month);
           const dayEvents = eventsByDay.get(value) ?? [];
-          const label = format(day, 'EEEE d MMMM', { locale: it });
+          const holiday = italianHoliday(value);
+          const isSunday = day.getDay() === 0;
+          const label = `${format(day, 'EEEE d MMMM', { locale: it })}${holiday ? `, ${holiday}` : ''}`;
           return (
             <div
               key={value}
@@ -131,20 +142,41 @@ export function SharedMonthCalendar({
               }}
               aria-label={dayEvents.length ? `${label}, ${dayEvents.length} eventi` : label}
               aria-current={isSelected ? 'date' : undefined}
+              title={holiday ?? undefined}
               className={cn(
                 'flex flex-col items-stretch min-h-[68px] sm:min-h-[104px] lg:min-h-[116px] rounded-lg sm:rounded-xl p-0.5 sm:p-1.5 text-left cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
                 isSelected
                   ? 'bg-slate-900 text-white shadow-sm'
                   : isToday
                     ? 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200'
-                    : inMonth
-                      ? 'text-slate-700 hover:bg-slate-100'
-                      : 'text-slate-300 hover:bg-slate-50'
+                    : holiday
+                      ? inMonth
+                        ? 'bg-rose-50/80 text-slate-700 ring-1 ring-inset ring-rose-100 hover:bg-rose-100/70'
+                        : 'bg-rose-50/40 text-slate-300 hover:bg-rose-50'
+                      : inMonth
+                        ? 'text-slate-700 hover:bg-slate-100'
+                        : 'text-slate-300 hover:bg-slate-50'
               )}
             >
-              <span className="block text-center text-xs sm:text-sm font-medium leading-5 sm:leading-6">
+              <span
+                className={cn(
+                  'block text-center text-xs sm:text-sm font-medium leading-5 sm:leading-6',
+                  // Holidays and Sundays in red, as on a printed Italian calendar
+                  !isSelected && !isToday && (holiday || isSunday) && (inMonth ? 'text-rose-600' : 'text-rose-300')
+                )}
+              >
                 {format(day, 'd')}
               </span>
+              {holiday && (
+                <span
+                  className={cn(
+                    'hidden sm:block -mt-0.5 mb-0.5 truncate text-center text-[10px] font-medium leading-tight',
+                    isSelected ? 'text-rose-200' : inMonth ? 'text-rose-500/90' : 'text-rose-300'
+                  )}
+                >
+                  {holiday}
+                </span>
+              )}
               <div className={cn('mt-0.5 space-y-0.5 min-w-0', !inMonth && 'opacity-50')}>
                 {dayEvents.slice(0, 3).map((event, index) => (
                   <button
@@ -154,7 +186,7 @@ export function SharedMonthCalendar({
                       e.stopPropagation();
                       onOpenEvent(event);
                     }}
-                    title={`${event.startTime ? `${event.startTime} ` : ''}${event.title}`}
+                    title={`${chipTime(event, value) ? `${chipTime(event, value)} ` : ''}${event.title}`}
                     className={cn(
                       'w-full truncate rounded sm:rounded-md px-1 sm:px-1.5 py-px sm:py-0.5 text-left text-[9px] sm:text-[11px] font-medium leading-tight hover:brightness-95',
                       EVENT_COLORS[event.color].chip,
@@ -162,8 +194,8 @@ export function SharedMonthCalendar({
                       index === 2 && 'hidden sm:block'
                     )}
                   >
-                    {event.startTime && !event.endDate && (
-                      <span className="hidden sm:inline opacity-70 tabular-nums">{event.startTime} </span>
+                    {chipTime(event, value) && (
+                      <span className="hidden sm:inline opacity-70 tabular-nums">{chipTime(event, value)} </span>
                     )}
                     {event.title}
                   </button>
