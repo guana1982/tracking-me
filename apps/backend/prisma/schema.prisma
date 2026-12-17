@@ -58,6 +58,8 @@ model User {
   tricountMemberships    TricountMember[]
   sharedCalendarsOwned   SharedCalendar[]
   sharedCalendarMemberships SharedCalendarMember[]
+  sharedSpacesOwned      SharedSpace[]
+  sharedSpaceMemberships SharedSpaceMember[]
 
   @@index([googleId])
   @@index([email])
@@ -1294,4 +1296,93 @@ model SharedCalendarEvent {
 
   @@index([calendarId, date])
   @@map("shared_calendar_events")
+}
+
+/// "Condivisi": a space of folders, notes and todo lists shared with other
+/// Google accounts invited by email, like a Tricount group or a shared calendar:
+/// access is by membership, not by userId ownership. Every member edits everything.
+model SharedSpace {
+  id          String   @id @default(cuid())
+  name        String
+  ownerUserId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner   User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  members SharedSpaceMember[]
+  nodes   SharedSpaceNode[]
+
+  @@index([ownerUserId])
+  @@map("shared_spaces")
+}
+
+model SharedSpaceMember {
+  id              String    @id @default(cuid())
+  spaceId         String
+  displayName     String
+  // Lower-cased Google email allowed to open the space
+  email           String?
+  // Linked on the first visit of the account with that email
+  userId          String?
+  invitedByUserId String?
+  // Items others add after this moment show as news on the in-app bell;
+  // null until the member opens the space, so the invite itself is news
+  lastSeenAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  space SharedSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user  User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([spaceId, email])
+  @@unique([spaceId, userId])
+  @@index([email])
+  @@index([userId])
+  @@map("shared_space_members")
+}
+
+/// One entry of a space's tree: a folder, a note or a todo list (files and
+/// tables come later as new types). Deleting a folder deletes what is inside.
+model SharedSpaceNode {
+  id              String   @id @default(cuid())
+  spaceId         String
+  // Null at the top level of the space
+  parentId        String?
+  type            String // FOLDER | NOTE | TODO
+  name            String
+  // NOTE: the text, plain/markdown
+  content         String?
+  // Grows on every saved note edit; a save quoting an older one is a conflict
+  version         Int      @default(1)
+  createdByUserId String?
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  space     SharedSpace           @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  parent    SharedSpaceNode?      @relation("SharedSpaceTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  SharedSpaceNode[]     @relation("SharedSpaceTree")
+  todoItems SharedSpaceTodoItem[]
+
+  @@index([spaceId, parentId])
+  @@index([parentId])
+  @@map("shared_space_nodes")
+}
+
+model SharedSpaceTodoItem {
+  id              String    @id @default(cuid())
+  nodeId          String
+  text            String
+  done            Boolean   @default(false)
+  position        Int
+  doneByUserId    String?
+  doneAt          DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  node SharedSpaceNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@index([nodeId, position])
+  @@map("shared_space_todo_items")
 }
