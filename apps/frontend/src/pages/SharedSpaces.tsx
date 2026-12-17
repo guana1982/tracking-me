@@ -47,7 +47,7 @@ import { prepareSpaceFile } from '../lib/spaceFileUpload';
 import { InviteNotice } from '../components/InviteNotice';
 import { Sheet } from '../components/kitchen/Sheet';
 import { childrenOf, NODE_ICON_COLORS, NODE_ICONS, nodeIcon, SpaceTree } from '../components/spaces/SpaceTree';
-import { FileViewer } from '../components/spaces/FileViewer';
+import { FileViewerOverlay } from '../components/spaces/viewer/FileViewerOverlay';
 import { CreateNodeSheet, EditNodeSheet, NODE_LABELS } from '../components/spaces/NodeSheets';
 import { NoteEditor } from '../components/spaces/NoteEditor';
 import { TodoList } from '../components/spaces/TodoList';
@@ -277,7 +277,19 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
 
   const current = nodeId ? space.nodes.find((n) => n.id === nodeId) ?? null : null;
   const folderId = current ? (current.type === 'FOLDER' ? current.id : current.parentId) : null;
-  const open = (id: string | null) => navigate(spacePath(space.id, id));
+  // A file opens over its folder; the flag lets ✕ go back instead of stacking history
+  const openedFromList = Boolean((location.state as { fromList?: boolean } | null)?.fromList);
+  const open = (id: string | null) =>
+    navigate(spacePath(space.id, id), {
+      state: space.nodes.find((n) => n.id === id)?.type === 'FILE' ? { fromList: true } : undefined,
+    });
+  const showsFolder = !current || current.type === 'FOLDER' || current.type === 'FILE';
+  const openFile = current?.type === 'FILE' ? current : null;
+  const fileSiblings = openFile ? childrenOf(space.nodes, openFile.parentId).filter((n) => n.type === 'FILE') : [];
+  const closeFile = () => {
+    if (openedFromList) navigate(-1);
+    else navigate(spacePath(space.id, openFile?.parentId ?? null), { replace: true });
+  };
   const onCreate = (type: SharedSpaceNodeType) => (type === 'FILE' ? fileInput.current?.click() : setCreating(type));
 
   /** One at a time, so each gets its own error and the space total is checked in order */
@@ -372,7 +384,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
           }}
         >
           <Breadcrumb space={space} current={current} onOpen={open} onEdit={current ? () => setEditing(current) : undefined} dnd={dnd} />
-          {space.nodes.length > 1 && (!current || current.type === 'FOLDER') && (
+          {space.nodes.length > 1 && showsFolder && (
             <p className="hidden md:block -mt-1 px-1 text-xs text-slate-400">
               Trascina file, note, liste e cartelle su una cartella (qui, nell'albero o nel percorso) per spostarli.
             </p>
@@ -385,7 +397,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
                 Torna a {space.name}
               </button>
             </div>
-          ) : !current || current.type === 'FOLDER' ? (
+          ) : showsFolder ? (
             <FolderContents
               nodes={space.nodes}
               folderId={folderId}
@@ -397,13 +409,25 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
           ) : (
             <ItemPane key={current.id} spaceId={space.id} node={current} />
           )}
-          {(!current || current.type === 'FOLDER') && (
+          {showsFolder && (
             <p className="md:hidden">
               <StorageMeter used={space.storageUsedBytes} max={space.storageMaxBytes} />
             </p>
           )}
         </section>
       </div>
+
+      {openFile && (
+        <FileViewerOverlay
+          spaceId={space.id}
+          node={openFile}
+          siblings={fileSiblings}
+          onNavigate={(id) => navigate(spacePath(space.id, id), { replace: true, state: location.state })}
+          onClose={closeFile}
+          onEdit={() => setEditing(openFile)}
+          paused={editing !== null}
+        />
+      )}
 
       <CreateNodeSheet
         type={creating}
@@ -757,10 +781,9 @@ function FolderContents({
   );
 }
 
-/** An open note, list or file */
+/** An open note or list (files open in the full-screen viewer) */
 function ItemPane({ spaceId, node }: { spaceId: string; node: SharedSpaceNodeDTO }) {
   const { data: item, isLoading, error } = useSharedSpaceNode(spaceId, node.id, node.type !== 'FILE');
-  if (node.type === 'FILE') return <FileViewer spaceId={spaceId} node={node} />;
   if (isLoading) {
     return <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>;
   }
