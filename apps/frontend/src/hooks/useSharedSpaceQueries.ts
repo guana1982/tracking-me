@@ -7,6 +7,7 @@ import type {
   SharedSpaceItemDTO,
   UpdateSharedSpaceNodeDTO,
   UpdateSharedSpaceTodoDTO,
+  UploadSharedSpaceFileDTO,
 } from '@budget/shared';
 import { sharedSpaceApi } from '../lib/sharedSpaceApi';
 
@@ -16,6 +17,7 @@ export const sharedSpaceKeys = {
   space: (spaceId: string) => ['shared-spaces', 'space', spaceId] as const,
   node: (spaceId: string, nodeId: string) => ['shared-spaces', 'node', spaceId, nodeId] as const,
   notifications: ['shared-spaces', 'notifications'] as const,
+  file: (spaceId: string, nodeId: string) => ['shared-spaces', 'file', spaceId, nodeId] as const,
 };
 
 export function useSharedSpaces() {
@@ -189,4 +191,24 @@ export function useDeleteSharedSpaceTodo(spaceId: string, nodeId: string) {
 
 export function useClearDoneSharedSpaceTodos(spaceId: string, nodeId: string) {
   return useTodoMutation(spaceId, nodeId, () => sharedSpaceApi.clearDoneTodos(spaceId, nodeId));
+}
+
+export function useUploadSharedSpaceFile(spaceId: string) {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (data: UploadSharedSpaceFileDTO) => sharedSpaceApi.uploadFile(spaceId, data),
+    onSuccess: invalidate,
+  });
+}
+
+/** The file's bytes, fetched once per opening (files never change after upload) */
+export function useSharedSpaceFileBlob(spaceId: string, nodeId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: sharedSpaceKeys.file(spaceId, nodeId),
+    queryFn: () => sharedSpaceApi.fetchFile(spaceId, nodeId),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 60_000,
+    retry: false,
+  });
 }

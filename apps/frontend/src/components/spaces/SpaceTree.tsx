@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, ListChecks } from 'lucide-react';
+import { ChevronDown, ChevronRight, File, FileImage, FileSpreadsheet, FileText, Folder, FolderOpen, ListChecks } from 'lucide-react';
 import type { SharedSpaceNodeDTO, SharedSpaceNodeType } from '@budget/shared';
 import { sharedSpaceAncestors } from '@budget/shared';
 import { cn } from '../../lib/utils';
@@ -8,13 +8,25 @@ export const NODE_ICONS: Record<SharedSpaceNodeType, typeof Folder> = {
   FOLDER: Folder,
   NOTE: FileText,
   TODO: ListChecks,
+  FILE: File,
 };
 
 export const NODE_ICON_COLORS: Record<SharedSpaceNodeType, string> = {
   FOLDER: 'text-amber-500',
   NOTE: 'text-sky-500',
   TODO: 'text-emerald-500',
+  FILE: 'text-violet-500',
 };
+
+/** A file's icon by its type: picture, PDF/text, spreadsheet, anything else */
+export function nodeIcon(node: Pick<SharedSpaceNodeDTO, 'type' | 'fileMimeType' | 'name'>): typeof Folder {
+  if (node.type !== 'FILE') return NODE_ICONS[node.type];
+  const mime = node.fileMimeType ?? '';
+  if (mime.startsWith('image/')) return FileImage;
+  if (/sheet|excel|csv/.test(mime) || /\.(xlsx?|csv|ods)$/i.test(node.name)) return FileSpreadsheet;
+  if (mime === 'application/pdf' || mime.startsWith('text/') || /word|document/.test(mime)) return FileText;
+  return File;
+}
 
 /** Folders first, then notes and lists, each by name */
 export function sortNodes<T extends SharedSpaceNodeDTO>(nodes: T[]): T[] {
@@ -67,7 +79,7 @@ export function SpaceTree({
 
   const renderLevel = (parentId: string | null, depth: number) =>
     childrenOf(nodes, parentId).map((node) => {
-      const Icon = node.type === 'FOLDER' && expanded.has(node.id) ? FolderOpen : NODE_ICONS[node.type];
+      const Icon = node.type === 'FOLDER' && expanded.has(node.id) ? FolderOpen : nodeIcon(node);
       const hasChildren = node.type === 'FOLDER' && nodes.some((n) => n.parentId === node.id);
       return (
         <li key={node.id}>

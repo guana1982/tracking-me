@@ -22,7 +22,7 @@ type Item =
   | { source: 'calendar'; key: string; createdAt: string; unread: boolean; data: SharedCalendarNotificationDTO }
   | { source: 'space'; key: string; createdAt: string; unread: boolean; data: SharedSpaceNotificationDTO };
 
-const NODE_WORDS = { FOLDER: 'la cartella', NOTE: 'la nota', TODO: 'la lista' } as const;
+const NODE_WORDS = { FOLDER: 'la cartella', NOTE: 'la nota', TODO: 'la lista', FILE: 'il file' } as const;
 
 function describeSpace(n: SharedSpaceNotificationDTO): string {
   if (n.kind === 'INVITE') return `${n.authorName} ti ha invitato a uno spazio condiviso`;
@@ -136,7 +136,7 @@ export function NotificationBell() {
             </div>
             {items.length === 0 ? (
               <p className="px-4 py-6 text-sm text-slate-500 text-center">
-                Nessuna novità. Qui vedrai spese Tricount, eventi dei calendari e cartelle, note e liste condivise aggiunte dagli altri.
+                Nessuna novità. Qui vedrai spese Tricount, eventi dei calendari e cartelle, note, liste e file condivisi aggiunti dagli altri.
               </p>
             ) : (
               <ul className="max-h-96 overflow-y-auto divide-y divide-slate-100">
