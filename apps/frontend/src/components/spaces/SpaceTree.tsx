@@ -25,7 +25,8 @@ export function nodeIcon(node: Pick<SharedSpaceNodeDTO, 'type' | 'fileMimeType' 
   const mime = node.fileMimeType ?? '';
   if (mime.startsWith('image/')) return FileImage;
   if (/sheet|excel|csv/.test(mime) || /\.(xlsx?|csv|ods)$/i.test(node.name)) return FileSpreadsheet;
-  if (mime === 'application/pdf' || mime.startsWith('text/') || /word|document/.test(mime)) return FileText;
+  if (mime === 'application/pdf' || mime.startsWith('text/') || /word|document/.test(mime) || /\.(pdf|docx?|odt|rtf|txt|md)$/i.test(node.name))
+    return FileText;
   return File;
 }
 

@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { formatDistanceToNow } from 'date-fns';
-import { it } from 'date-fns/locale';
 import {
   ChevronDown,
   ChevronRight,
@@ -9,7 +7,8 @@ import {
   Loader2,
   LogOut,
   Mail,
-  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Send,
@@ -47,6 +46,7 @@ import { prepareSpaceFile } from '../lib/spaceFileUpload';
 import { InviteNotice } from '../components/InviteNotice';
 import { Sheet } from '../components/kitchen/Sheet';
 import { childrenOf, NODE_ICON_COLORS, NODE_ICONS, nodeIcon, SpaceTree } from '../components/spaces/SpaceTree';
+import { type BrowserFilter, FolderBrowser } from '../components/spaces/FolderBrowser';
 import { FileViewerOverlay } from '../components/spaces/viewer/FileViewerOverlay';
 import { CreateNodeSheet, EditNodeSheet, NODE_LABELS } from '../components/spaces/NodeSheets';
 import { NoteEditor } from '../components/spaces/NoteEditor';
@@ -54,6 +54,7 @@ import { TodoList } from '../components/spaces/TodoList';
 import { type NodeDnd, useNodeDnd } from '../components/spaces/useNodeDnd';
 
 const LAST_SPACE_KEY = 'shared-space:last';
+const TREE_KEY = 'shared-space:tree';
 /** What the "Nuovo" menus offer, in order; FILE opens the file picker */
 const NEW_TYPES = ['FOLDER', 'NOTE', 'TODO', 'FILE'] as const;
 type CreatableType = Exclude<SharedSpaceNodeType, 'FILE'>;
@@ -237,6 +238,12 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
   const [invites, setInvites] = useState<SharedSpaceInviteResultDTO[]>(
     () => (location.state as { invites?: SharedSpaceInviteResultDTO[] } | null)?.invites ?? []
   );
+  const [filter, setFilter] = useState<BrowserFilter>('ALL');
+  const [showTree, setShowTree] = useState(() => localStorage.getItem(TREE_KEY) !== 'hidden');
+  const toggleTree = () => {
+    localStorage.setItem(TREE_KEY, showTree ? 'hidden' : 'shown');
+    setShowTree(!showTree);
+  };
   const [moved, setMoved] = useState<{ node: SharedSpaceNodeDTO; from: string | null; to: string | null } | null>(null);
 
   const folderName = (folderId: string | null) =>
@@ -358,8 +365,8 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
         />
       ))}
 
-      <div className="md:grid md:grid-cols-[240px_minmax(0,1fr)] md:gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="hidden md:block">
+      <div className={cn(showTree && 'md:grid md:grid-cols-[240px_minmax(0,1fr)] md:gap-4 lg:grid-cols-[280px_minmax(0,1fr)]')}>
+        <aside className={cn('hidden', showTree && 'md:block')}>
           <div className="card p-2 sticky top-4 max-h-[calc(100vh-10rem)] overflow-y-auto">
             <SpaceTree spaceName={space.name} nodes={space.nodes} selectedId={current?.id ?? null} onSelect={open} dnd={dnd} />
             <StorageMeter used={space.storageUsedBytes} max={space.storageMaxBytes} />
@@ -383,12 +390,15 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
             void uploadFiles(Array.from(e.dataTransfer.files));
           }}
         >
-          <Breadcrumb space={space} current={current} onOpen={open} onEdit={current ? () => setEditing(current) : undefined} dnd={dnd} />
-          {space.nodes.length > 1 && showsFolder && (
-            <p className="hidden md:block -mt-1 px-1 text-xs text-slate-400">
-              Trascina file, note, liste e cartelle su una cartella (qui, nell'albero o nel percorso) per spostarli.
-            </p>
-          )}
+          <Breadcrumb
+            space={space}
+            current={current}
+            onOpen={open}
+            onEdit={current ? () => setEditing(current) : undefined}
+            dnd={dnd}
+            showTree={showTree}
+            onToggleTree={toggleTree}
+          />
           {nodeId && !current ? (
             <div className="card text-center py-10">
               <p className="font-medium text-slate-700">Elemento non trovato</p>
@@ -398,9 +408,12 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
               </button>
             </div>
           ) : showsFolder ? (
-            <FolderContents
+            <FolderBrowser
               nodes={space.nodes}
               folderId={folderId}
+              spaceName={space.name}
+              filter={filter}
+              onFilter={setFilter}
               onOpen={open}
               onEdit={setEditing}
               onCreate={onCreate}
@@ -619,18 +632,32 @@ function Breadcrumb({
   onOpen,
   onEdit,
   dnd,
+  showTree,
+  onToggleTree,
 }: {
   space: SharedSpaceDTO;
   current: SharedSpaceNodeDTO | null;
   onOpen: (nodeId: string | null) => void;
   onEdit?: () => void;
   dnd: NodeDnd;
+  showTree: boolean;
+  onToggleTree: () => void;
 }) {
   const dropRing = (folderId: string | null) => dnd.isOver(folderId) && 'bg-violet-100 ring-2 ring-violet-400 text-slate-900';
   const path = current ? sharedSpaceAncestors(space.nodes, current.id) : [];
   const Icon = current ? nodeIcon(current) : FolderOpen;
   return (
     <div className="flex items-center gap-2 min-w-0">
+      <button
+        type="button"
+        onClick={onToggleTree}
+        className="hidden md:block p-1.5 -ml-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        aria-label={showTree ? "Nascondi l'albero delle cartelle" : "Mostra l'albero delle cartelle"}
+        title={showTree ? "Nascondi l'albero" : "Mostra l'albero"}
+        aria-pressed={showTree}
+      >
+        {showTree ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+      </button>
       <nav aria-label="Percorso" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
         <button
           type="button"
@@ -673,111 +700,6 @@ function Breadcrumb({
         </button>
       )}
     </div>
-  );
-}
-
-function describeNode(node: SharedSpaceNodeDTO, nodes: SharedSpaceNodeDTO[]): string {
-  const when = formatDistanceToNow(new Date(node.updatedAt), { addSuffix: true, locale: it });
-  const by = node.updatedByName ? ` da ${node.updatedByName}` : '';
-  if (node.type === 'FOLDER') {
-    const count = nodes.filter((n) => n.parentId === node.id).length;
-    return count ? `${count} ${count === 1 ? 'elemento' : 'elementi'}` : 'Vuota';
-  }
-  if (node.type === 'TODO') {
-    const status = node.todoTotal
-      ? node.todoOpen
-        ? `${node.todoOpen} da fare su ${node.todoTotal}`
-        : 'Tutto fatto'
-      : 'Lista vuota';
-    return `${status} · modificata ${when}${by}`;
-  }
-  if (node.type === 'FILE') {
-    const added = formatDistanceToNow(new Date(node.createdAt), { addSuffix: true, locale: it });
-    const size = node.fileSize !== null ? `${formatSharedSpaceBytes(node.fileSize)} · ` : '';
-    return `${size}caricato ${added}${node.createdByName ? ` da ${node.createdByName}` : ''}`;
-  }
-  return `Modificata ${when}${by}`;
-}
-
-/** What a folder (or the top level) holds: folders first, then notes and lists */
-function FolderContents({
-  nodes,
-  folderId,
-  onOpen,
-  onEdit,
-  onCreate,
-  dnd,
-}: {
-  nodes: SharedSpaceNodeDTO[];
-  folderId: string | null;
-  onOpen: (nodeId: string) => void;
-  onEdit: (node: SharedSpaceNodeDTO) => void;
-  onCreate: (type: SharedSpaceNodeType) => void;
-  dnd: NodeDnd;
-}) {
-  const items = childrenOf(nodes, folderId);
-  if (items.length === 0) {
-    return (
-      <div className="card text-center py-10">
-        <FolderOpen className="w-8 h-8 mx-auto text-slate-300" />
-        <p className="mt-3 font-medium text-slate-700">{folderId ? 'Cartella vuota' : 'Lo spazio è vuoto'}</p>
-        <p className="mt-1 text-sm text-slate-500">
-          Aggiungi una cartella, una nota, una lista di cose da fare o carica dei file (anche trascinandoli qui).
-        </p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {NEW_TYPES.map((type) => {
-            const Icon = type === 'FILE' ? Upload : NODE_ICONS[type];
-            return (
-              <button
-                key={type}
-                type="button"
-                onClick={() => onCreate(type)}
-                className="btn btn-secondary min-h-9 px-3 text-xs flex items-center gap-1.5"
-              >
-                <Icon className={cn('w-4 h-4', NODE_ICON_COLORS[type])} /> {NODE_LABELS[type].new}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-  return (
-    <ul className="card p-0 divide-y divide-slate-100 overflow-hidden">
-      {items.map((node) => {
-        const Icon = nodeIcon(node);
-        return (
-          <li
-            key={node.id}
-            {...dnd.dragProps(node)}
-            {...(node.type === 'FOLDER' ? dnd.dropProps(node.id) : {})}
-            className={cn(
-              'flex items-center gap-1 pr-2 hover:bg-slate-50',
-              dnd.draggingId === node.id && 'opacity-40',
-              dnd.isOver(node.id) && 'bg-violet-50 ring-2 ring-inset ring-violet-400'
-            )}
-          >
-            <button type="button" onClick={() => onOpen(node.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
-              <Icon className={cn('w-5 h-5 shrink-0', NODE_ICON_COLORS[node.type])} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-slate-900">{node.name}</span>
-                <span className="block truncate text-xs text-slate-500">{describeNode(node, nodes)}</span>
-              </span>
-              {node.type === 'FOLDER' && <ChevronRight className="w-4 h-4 shrink-0 text-slate-300" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => onEdit(node)}
-              className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              aria-label={`Rinomina, sposta o elimina ${node.name}`}
-              title="Rinomina, sposta o elimina"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
