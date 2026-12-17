@@ -1,5 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
+  SHARED_SPACE_FILE_MAX_BYTES,
+  SHARED_SPACE_PREVIEW_MIME_TYPES,
+  uploadSharedSpaceFileSchema,
   createSharedSpaceMemberSchema,
   createSharedSpaceNodeSchema,
   createSharedSpaceSchema,
@@ -21,6 +24,23 @@ type TodoParams = { Params: { spaceId: string; nodeId: string; itemId: string } 
 const tags = ['Shared spaces'];
 const spaceIdOf = (params: { spaceId: string }) => sharedSpaceIdSchema.parse(params.spaceId);
 const idOf = (value: string) => sharedSpaceIdSchema.parse(value);
+
+/** base64 is 4 bytes per 3, plus the JSON around it */
+const UPLOAD_BODY_LIMIT = Math.ceil((SHARED_SPACE_FILE_MAX_BYTES * 4) / 3) + 64 * 1024;
+
+/**
+ * Only types the page previews keep their own Content-Type; anything else
+ * (HTML, SVG, scripts…) goes out as an opaque download, never rendered.
+ */
+export function servedMimeType(mimeType: string): string {
+  return (SHARED_SPACE_PREVIEW_MIME_TYPES as readonly string[]).includes(mimeType) ? mimeType : 'application/octet-stream';
+}
+
+/** attachment; filename="..." with an ASCII fallback and the real name per RFC 5987 */
+export function contentDisposition(fileName: string): string {
+  const ascii = fileName.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '_') || 'file';
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
 
 export const sharedSpaceRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/notifications', {
@@ -148,6 +168,35 @@ export const sharedSpaceRoutes: FastifyPluginAsync = async (fastify) => {
     handler: async (request) => {
       await sharedSpaceService.deleteNode(spaceIdOf(request.params), idOf(request.params.nodeId), request.authUser!);
       return { success: true };
+    },
+  });
+
+  fastify.post<SpaceParams>('/:spaceId/files', {
+    bodyLimit: UPLOAD_BODY_LIMIT,
+    schema: { tags, summary: 'Upload a file (base64) into a folder, within the per-file and per-space limits' },
+    handler: async (request, reply) => {
+      const data = uploadSharedSpaceFileSchema.parse(request.body);
+      reply.status(201);
+      return { success: true, data: await sharedSpaceService.uploadFile(spaceIdOf(request.params), request.authUser!, data) };
+    },
+  });
+
+  fastify.get<NodeParams>('/:spaceId/nodes/:nodeId/file', {
+    schema: { tags, summary: 'The bytes of an uploaded file' },
+    handler: async (request, reply) => {
+      const file = await sharedSpaceService.getFile(
+        spaceIdOf(request.params),
+        idOf(request.params.nodeId),
+        request.authUser!
+      );
+      return reply
+        .header('Content-Type', servedMimeType(file.mimeType))
+        .header('Content-Length', file.data.byteLength)
+        .header('Content-Disposition', contentDisposition(file.fileName))
+        .header('Cache-Control', 'private, max-age=300')
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Security-Policy', "default-src 'none'; sandbox")
+        .send(Buffer.from(file.data));
     },
   });
 

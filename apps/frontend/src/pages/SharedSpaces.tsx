@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { it } from 'date-fns/locale';
@@ -14,6 +14,7 @@ import {
   Plus,
   Send,
   Trash2,
+  Upload,
   UserPlus,
   Users,
   X,
@@ -24,7 +25,7 @@ import type {
   SharedSpaceNodeDTO,
   SharedSpaceNodeType,
 } from '@budget/shared';
-import { sharedSpaceAncestors } from '@budget/shared';
+import { formatSharedSpaceBytes, SHARED_SPACE_FILE_MAX_BYTES, sharedSpaceAncestors } from '@budget/shared';
 import { cn } from '../lib/utils';
 import { useAuthStore } from '../stores/authStore';
 import {
@@ -40,15 +41,28 @@ import {
   useSharedSpaceNode,
   useSharedSpaces,
   useUpdateSharedSpaceNode,
+  useUploadSharedSpaceFile,
 } from '../hooks/useSharedSpaceQueries';
+import { prepareSpaceFile } from '../lib/spaceFileUpload';
 import { InviteNotice } from '../components/InviteNotice';
 import { Sheet } from '../components/kitchen/Sheet';
-import { childrenOf, NODE_ICON_COLORS, NODE_ICONS, SpaceTree } from '../components/spaces/SpaceTree';
+import { childrenOf, NODE_ICON_COLORS, NODE_ICONS, nodeIcon, SpaceTree } from '../components/spaces/SpaceTree';
+import { FileViewer } from '../components/spaces/FileViewer';
 import { CreateNodeSheet, EditNodeSheet, NODE_LABELS } from '../components/spaces/NodeSheets';
 import { NoteEditor } from '../components/spaces/NoteEditor';
 import { TodoList } from '../components/spaces/TodoList';
 
 const LAST_SPACE_KEY = 'shared-space:last';
+/** What the "Nuovo" menus offer, in order; FILE opens the file picker */
+const NEW_TYPES = ['FOLDER', 'NOTE', 'TODO', 'FILE'] as const;
+type CreatableType = Exclude<SharedSpaceNodeType, 'FILE'>;
+
+interface UploadProgress {
+  total: number;
+  done: number;
+  current: string | null;
+  errors: string[];
+}
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : null);
 const spacePath = (spaceId: string, nodeId?: string | null) =>
   `/condivisi/${encodeURIComponent(spaceId)}${nodeId ? `/${encodeURIComponent(nodeId)}` : ''}`;
@@ -212,7 +226,11 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
   const createNode = useCreateSharedSpaceNode(spaceId);
   const updateNode = useUpdateSharedSpaceNode(spaceId);
   const deleteNode = useDeleteSharedSpaceNode(spaceId);
-  const [creating, setCreating] = useState<SharedSpaceNodeType | null>(null);
+  const uploadFile = useUploadSharedSpaceFile(spaceId);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [upload, setUpload] = useState<UploadProgress | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [creating, setCreating] = useState<CreatableType | null>(null);
   const [editing, setEditing] = useState<SharedSpaceNodeDTO | null>(null);
   const [isPeopleOpen, setIsPeopleOpen] = useState(false);
   const [invites, setInvites] = useState<SharedSpaceInviteResultDTO[]>(
@@ -242,10 +260,48 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
   const current = nodeId ? space.nodes.find((n) => n.id === nodeId) ?? null : null;
   const folderId = current ? (current.type === 'FOLDER' ? current.id : current.parentId) : null;
   const open = (id: string | null) => navigate(spacePath(space.id, id));
+  const onCreate = (type: SharedSpaceNodeType) => (type === 'FILE' ? fileInput.current?.click() : setCreating(type));
+
+  /** One at a time, so each gets its own error and the space total is checked in order */
+  const uploadFiles = async (files: File[]) => {
+    if (!files.length || upload?.current) return;
+    const progress: UploadProgress = { total: files.length, done: 0, current: null, errors: [] };
+    let lastId: string | null = null;
+    for (const file of files) {
+      progress.current = file.name;
+      setUpload({ ...progress });
+      try {
+        const { id } = await uploadFile.mutateAsync(await prepareSpaceFile(file, folderId));
+        lastId = id;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'caricamento non riuscito';
+        progress.errors.push(message.includes(file.name) ? message : `"${file.name}": ${message}`);
+      }
+      progress.done += 1;
+    }
+    progress.current = null;
+    setUpload(progress.errors.length ? { ...progress } : null);
+    // A single file opens straight away; several stay in the folder list
+    if (files.length === 1 && lastId) open(lastId);
+  };
 
   return (
     <div className="space-y-4">
-      <SpaceHeader space={space} onOpenPeople={() => setIsPeopleOpen(true)} onCreate={setCreating} />
+      <SpaceHeader space={space} onOpenPeople={() => setIsPeopleOpen(true)} onCreate={onCreate} />
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = '';
+          void uploadFiles(files);
+        }}
+      />
+      {upload && <UploadNotice upload={upload} onClose={() => setUpload(null)} />}
 
       {invites.map((invite) => (
         <InviteNotice
@@ -259,10 +315,27 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
         <aside className="hidden md:block">
           <div className="card p-2 sticky top-4 max-h-[calc(100vh-10rem)] overflow-y-auto">
             <SpaceTree spaceName={space.name} nodes={space.nodes} selectedId={current?.id ?? null} onSelect={open} />
+            <StorageMeter used={space.storageUsedBytes} max={space.storageMaxBytes} />
           </div>
         </aside>
 
-        <section className="min-w-0 space-y-3">
+        <section
+          className={cn('min-w-0 space-y-3 rounded-2xl', isDragging && 'outline-dashed outline-2 outline-offset-4 outline-violet-400')}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes('Files')) return;
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragging(false);
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            setIsDragging(false);
+            void uploadFiles(Array.from(e.dataTransfer.files));
+          }}
+        >
           <Breadcrumb space={space} current={current} onOpen={open} onEdit={current ? () => setEditing(current) : undefined} />
           {nodeId && !current ? (
             <div className="card text-center py-10">
@@ -278,10 +351,15 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
               folderId={folderId}
               onOpen={open}
               onEdit={setEditing}
-              onCreate={setCreating}
+              onCreate={onCreate}
             />
           ) : (
             <ItemPane key={current.id} spaceId={space.id} node={current} />
+          )}
+          {(!current || current.type === 'FOLDER') && (
+            <p className="md:hidden">
+              <StorageMeter used={space.storageUsedBytes} max={space.storageMaxBytes} />
+            </p>
           )}
         </section>
       </div>
@@ -438,8 +516,8 @@ function SpaceHeader({
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setIsNewOpen(false)} />
                 <div className="absolute right-0 mt-1 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-20">
-                  {(['FOLDER', 'NOTE', 'TODO'] as const).map((type) => {
-                    const Icon = NODE_ICONS[type];
+                  {NEW_TYPES.map((type) => {
+                    const Icon = type === 'FILE' ? Upload : NODE_ICONS[type];
                     return (
                       <button
                         key={type}
@@ -482,7 +560,7 @@ function Breadcrumb({
   onEdit?: () => void;
 }) {
   const path = current ? sharedSpaceAncestors(space.nodes, current.id) : [];
-  const Icon = current ? NODE_ICONS[current.type] : FolderOpen;
+  const Icon = current ? nodeIcon(current) : FolderOpen;
   return (
     <div className="flex items-center gap-2 min-w-0">
       <nav aria-label="Percorso" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
@@ -539,6 +617,11 @@ function describeNode(node: SharedSpaceNodeDTO, nodes: SharedSpaceNodeDTO[]): st
       : 'Lista vuota';
     return `${status} · modificata ${when}${by}`;
   }
+  if (node.type === 'FILE') {
+    const added = formatDistanceToNow(new Date(node.createdAt), { addSuffix: true, locale: it });
+    const size = node.fileSize !== null ? `${formatSharedSpaceBytes(node.fileSize)} · ` : '';
+    return `${size}caricato ${added}${node.createdByName ? ` da ${node.createdByName}` : ''}`;
+  }
   return `Modificata ${when}${by}`;
 }
 
@@ -562,10 +645,12 @@ function FolderContents({
       <div className="card text-center py-10">
         <FolderOpen className="w-8 h-8 mx-auto text-slate-300" />
         <p className="mt-3 font-medium text-slate-700">{folderId ? 'Cartella vuota' : 'Lo spazio è vuoto'}</p>
-        <p className="mt-1 text-sm text-slate-500">Aggiungi una cartella per organizzare, una nota o una lista di cose da fare.</p>
+        <p className="mt-1 text-sm text-slate-500">
+          Aggiungi una cartella, una nota, una lista di cose da fare o carica dei file (anche trascinandoli qui).
+        </p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {(['FOLDER', 'NOTE', 'TODO'] as const).map((type) => {
-            const Icon = NODE_ICONS[type];
+          {NEW_TYPES.map((type) => {
+            const Icon = type === 'FILE' ? Upload : NODE_ICONS[type];
             return (
               <button
                 key={type}
@@ -584,7 +669,7 @@ function FolderContents({
   return (
     <ul className="card p-0 divide-y divide-slate-100 overflow-hidden">
       {items.map((node) => {
-        const Icon = NODE_ICONS[node.type];
+        const Icon = nodeIcon(node);
         return (
           <li key={node.id} className="flex items-center gap-1 pr-2 hover:bg-slate-50">
             <button type="button" onClick={() => onOpen(node.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
@@ -610,9 +695,10 @@ function FolderContents({
   );
 }
 
-/** An open note or list */
+/** An open note, list or file */
 function ItemPane({ spaceId, node }: { spaceId: string; node: SharedSpaceNodeDTO }) {
-  const { data: item, isLoading, error } = useSharedSpaceNode(spaceId, node.id);
+  const { data: item, isLoading, error } = useSharedSpaceNode(spaceId, node.id, node.type !== 'FILE');
+  if (node.type === 'FILE') return <FileViewer spaceId={spaceId} node={node} />;
   if (isLoading) {
     return <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>;
   }
@@ -620,6 +706,58 @@ function ItemPane({ spaceId, node }: { spaceId: string; node: SharedSpaceNodeDTO
     return <p className="card text-sm text-red-600">{errorMessage(error) ?? 'Elemento non disponibile'}</p>;
   }
   return item.type === 'NOTE' ? <NoteEditor spaceId={spaceId} note={item} /> : <TodoList spaceId={spaceId} list={item} />;
+}
+
+/** How full the space is: files live in the database, so there is a cap */
+function StorageMeter({ used, max }: { used: number; max: number }) {
+  const ratio = Math.min(1, used / max);
+  return (
+    <span className="mt-2 block border-t border-slate-100 px-2 pt-2 text-[11px] text-slate-500">
+      <span className="flex justify-between">
+        <span>File: {formatSharedSpaceBytes(used)} di {formatSharedSpaceBytes(max)}</span>
+        <span>max {formatSharedSpaceBytes(SHARED_SPACE_FILE_MAX_BYTES)} per file</span>
+      </span>
+      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-slate-100">
+        <span
+          className={cn('block h-full rounded-full', ratio > 0.9 ? 'bg-red-500' : ratio > 0.7 ? 'bg-amber-500' : 'bg-violet-500')}
+          style={{ width: `${Math.max(ratio * 100, used ? 2 : 0)}%` }}
+        />
+      </span>
+    </span>
+  );
+}
+
+function UploadNotice({ upload, onClose }: { upload: UploadProgress; onClose: () => void }) {
+  if (upload.current) {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+        <p className="min-w-0 flex-1 truncate">
+          Caricamento {upload.total > 1 ? `${upload.done + 1} di ${upload.total}: ` : ''}
+          {upload.current}
+        </p>
+      </div>
+    );
+  }
+  const ok = upload.total - upload.errors.length;
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">
+          {ok ? `${ok} ${ok === 1 ? 'file caricato' : 'file caricati'}, ` : ''}
+          {upload.errors.length === 1 ? '1 non caricato' : `${upload.errors.length} non caricati`}:
+        </p>
+        <ul className="mt-1 list-disc pl-5 space-y-0.5">
+          {upload.errors.map((error) => (
+            <li key={error}>{error}</li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" onClick={onClose} className="p-1 text-amber-700 hover:text-amber-900" aria-label="Chiudi">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------

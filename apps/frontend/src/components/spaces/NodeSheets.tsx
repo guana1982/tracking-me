@@ -9,13 +9,14 @@ import {
   sharedSpaceSubtreeIds,
 } from '@budget/shared';
 import { Sheet } from '../kitchen/Sheet';
-import { NODE_ICON_COLORS, NODE_ICONS } from './SpaceTree';
+import { NODE_ICON_COLORS, NODE_ICONS, nodeIcon } from './SpaceTree';
 import { cn } from '../../lib/utils';
 
 export const NODE_LABELS: Record<SharedSpaceNodeType, { one: string; new: string; placeholder: string }> = {
   FOLDER: { one: 'cartella', new: 'Nuova cartella', placeholder: 'Es. Bollette' },
   NOTE: { one: 'nota', new: 'Nuova nota', placeholder: 'Es. Idee regali' },
   TODO: { one: 'lista', new: 'Nuova lista', placeholder: 'Es. Cose da fare in casa' },
+  FILE: { one: 'file', new: 'Carica file', placeholder: 'Es. Bolletta gennaio.pdf' },
 };
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : null);
@@ -130,7 +131,7 @@ export function EditNodeSheet({
   }, [node, nodes, spaceName]);
 
   if (!node) return null;
-  const Icon = NODE_ICONS[node.type];
+  const Icon = nodeIcon(node);
   const inside = node.type === 'FOLDER' ? sharedSpaceSubtreeIds(nodes, node.id).size - 1 : 0;
   const changed = name.trim() !== node.name || parentId !== (node.parentId ?? '');
 

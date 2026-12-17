@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SHARED_SPACE_FILE_MAX_BYTES,
+  SHARED_SPACE_STORAGE_MAX_BYTES,
+  formatSharedSpaceBytes,
+  uploadSharedSpaceFileSchema,
   createSharedSpaceNodeSchema,
   saveSharedSpaceNoteSchema,
   sharedSpaceAncestors,
@@ -10,6 +14,8 @@ import {
   updateSharedSpaceTodoSchema,
 } from '@budget/shared';
 import { buildSpaceInviteEmail, sharedSpaceLink } from './shared-space-mail.js';
+import { assertSpaceHasRoom, decodeSpaceFile } from './shared-space.service.js';
+import { contentDisposition, servedMimeType } from '../routes/shared-space.routes.js';
 
 // casa/
 //   bollette/
@@ -90,5 +96,54 @@ describe('shared space invite email', () => {
     expect(mail.text).toContain('fra@gmail.com');
     expect(mail.html).toContain('Casa &lt;3');
     expect(mail.html).not.toContain('Casa <3');
+  });
+});
+
+describe('shared space files', () => {
+  const MB = 1024 * 1024;
+
+  it('decodes base64 and refuses empty, malformed or oversized files', () => {
+    expect(decodeSpaceFile(Buffer.from('ciao').toString('base64')).toString()).toBe('ciao');
+    expect(() => decodeSpaceFile('')).toThrow(/vuoto/);
+    expect(() => decodeSpaceFile('not base64!')).toThrow(/non valido/);
+    const big = Buffer.alloc(SHARED_SPACE_FILE_MAX_BYTES + 1).toString('base64');
+    expect(() => decodeSpaceFile(big)).toThrow(/10 MB/);
+  });
+
+  it('keeps a space under its total', () => {
+    expect(() => assertSpaceHasRoom(SHARED_SPACE_STORAGE_MAX_BYTES - MB, MB)).not.toThrow();
+    expect(() => assertSpaceHasRoom(SHARED_SPACE_STORAGE_MAX_BYTES - MB, MB + 1)).toThrow(/Spazio pieno: restano 1 MB su 100 MB/);
+  });
+
+  it('cleans the file name and the declared type', () => {
+    const parsed = uploadSharedSpaceFileSchema.parse({
+      fileName: ' ../bolletta\nluce.pdf ',
+      mimeType: 'Application/PDF',
+      content: 'YQ==',
+    });
+    expect(parsed.fileName).toBe('.._bolletta_luce.pdf');
+    expect(parsed.mimeType).toBe('application/pdf');
+    expect(uploadSharedSpaceFileSchema.parse({ fileName: 'x', mimeType: '', content: 'YQ==' }).mimeType).toBe(
+      'application/octet-stream'
+    );
+  });
+
+  it('serves only previewable types as themselves', () => {
+    expect(servedMimeType('image/png')).toBe('image/png');
+    expect(servedMimeType('application/pdf')).toBe('application/pdf');
+    expect(servedMimeType('text/html')).toBe('application/octet-stream');
+    expect(servedMimeType('image/svg+xml')).toBe('application/octet-stream');
+  });
+
+  it('names the download with an ASCII fallback and the UTF-8 name', () => {
+    expect(contentDisposition('Bolletta "gennaio" è.pdf')).toBe(
+      `attachment; filename="Bolletta _gennaio_ e.pdf"; filename*=UTF-8''Bolletta%20%22gennaio%22%20%C3%A8.pdf`
+    );
+  });
+
+  it('formats sizes in Italian', () => {
+    expect(formatSharedSpaceBytes(830 * 1024)).toBe('830 KB');
+    expect(formatSharedSpaceBytes(2.4 * MB)).toBe('2,4 MB');
+    expect(formatSharedSpaceBytes(100 * MB)).toBe('100 MB');
   });
 });

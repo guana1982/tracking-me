@@ -12,9 +12,12 @@ import type {
   SharedSpaceSummaryDTO,
   UpdateSharedSpaceNodeDTO,
   UpdateSharedSpaceTodoDTO,
+  UploadSharedSpaceFileDTO,
 } from '@budget/shared';
-import { fetchApi } from './api';
+import { ApiError, fetchApi } from './api';
+import { useAuthStore } from '../stores/authStore';
 
+const API_BASE = import.meta.env.VITE_API_URL || '';
 const id = (value: string) => encodeURIComponent(value);
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 const put = (body: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(body) });
@@ -46,6 +49,22 @@ export const sharedSpaceApi = {
   updateNode: (spaceId: string, nodeId: string, data: UpdateSharedSpaceNodeDTO) =>
     fetchApi<void>(node(spaceId, nodeId), put(data)),
   deleteNode: (spaceId: string, nodeId: string) => fetchApi<void>(node(spaceId, nodeId), remove),
+
+  uploadFile: (spaceId: string, data: UploadSharedSpaceFileDTO) =>
+    fetchApi<{ id: string }>(`${space(spaceId)}/files`, post(data)),
+  /**
+   * Not fetchApi: the answer is the file, not JSON, and an <img src> or a link
+   * cannot carry the Authorization header - so it is fetched here as a blob
+   */
+  fetchFile: async (spaceId: string, nodeId: string): Promise<Blob> => {
+    const token = useAuthStore.getState().token;
+    const response = await fetch(`${API_BASE}/api${node(spaceId, nodeId)}/file`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    });
+    if (!response.ok) throw new ApiError('Impossibile scaricare il file', 'DOWNLOAD_ERROR');
+    return response.blob();
+  },
 
   saveNote: (spaceId: string, nodeId: string, content: string, version: number) =>
     fetchApi<SharedSpaceNoteSavedDTO>(`${node(spaceId, nodeId)}/note`, put({ content, version })),

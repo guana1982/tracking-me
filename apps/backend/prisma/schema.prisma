@@ -1348,7 +1348,7 @@ model SharedSpaceNode {
   spaceId         String
   // Null at the top level of the space
   parentId        String?
-  type            String // FOLDER | NOTE | TODO
+  type            String // FOLDER | NOTE | TODO | FILE
   name            String
   // NOTE: the text, plain/markdown
   content         String?
@@ -1363,6 +1363,7 @@ model SharedSpaceNode {
   parent    SharedSpaceNode?      @relation("SharedSpaceTree", fields: [parentId], references: [id], onDelete: Cascade)
   children  SharedSpaceNode[]     @relation("SharedSpaceTree")
   todoItems SharedSpaceTodoItem[]
+  file      SharedSpaceFile?
 
   @@index([spaceId, parentId])
   @@index([parentId])
@@ -1385,4 +1386,25 @@ model SharedSpaceTodoItem {
 
   @@index([nodeId, position])
   @@map("shared_space_todo_items")
+}
+
+/// The bytes of a FILE node. In Postgres like TricountReceipt: the app has no
+/// object storage and the container disk does not survive a deploy. Capped per
+/// file and per space (SHARED_SPACE_FILE_MAX_BYTES / SHARED_SPACE_STORAGE_MAX_BYTES).
+model SharedSpaceFile {
+  id               String   @id @default(cuid())
+  nodeId           String   @unique
+  // Denormalised from the node so the space's total is one indexed SUM
+  spaceId          String
+  fileName         String
+  mimeType         String
+  sizeBytes        Int
+  data             Bytes
+  uploadedByUserId String?
+  createdAt        DateTime @default(now())
+
+  node SharedSpaceNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId])
+  @@map("shared_space_files")
 }

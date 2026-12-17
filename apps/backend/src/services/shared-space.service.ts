@@ -17,8 +17,12 @@ import type {
   SharedSpaceTodoItemDTO,
   UpdateSharedSpaceNodeDTO,
   UpdateSharedSpaceTodoDTO,
+  UploadSharedSpaceFileDTO,
 } from '@budget/shared';
 import {
+  SHARED_SPACE_FILE_MAX_BYTES,
+  SHARED_SPACE_STORAGE_MAX_BYTES,
+  formatSharedSpaceBytes,
   SHARED_SPACE_MAX_DEPTH,
   SHARED_SPACE_MAX_NODES,
   SHARED_SPACE_MAX_TODO_ITEMS,
@@ -38,6 +42,36 @@ type MemberRow = Prisma.SharedSpaceMemberGetPayload<object>;
 type NodeRow = Prisma.SharedSpaceNodeGetPayload<object>;
 type TodoRow = Prisma.SharedSpaceTodoItemGetPayload<object>;
 type NodeTreeRow = { id: string; parentId: string | null; type: string };
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** Decoded bytes of an upload, or an error the person can act on */
+export function decodeSpaceFile(content: string): Buffer {
+  const clean = content.replace(/\s+/g, '');
+  if (!BASE64.test(clean)) throw new AppError('Contenuto del file non valido', 400, 'INVALID_FILE');
+  const data = Buffer.from(clean, 'base64');
+  if (data.byteLength === 0) throw new AppError('Il file è vuoto', 400, 'INVALID_FILE');
+  if (data.byteLength > SHARED_SPACE_FILE_MAX_BYTES) {
+    throw new AppError(
+      `Il file supera il limite di ${formatSharedSpaceBytes(SHARED_SPACE_FILE_MAX_BYTES)}`,
+      400,
+      'FILE_TOO_LARGE'
+    );
+  }
+  return data;
+}
+
+/** Refuses an upload that would take the space past its total */
+export function assertSpaceHasRoom(usedBytes: number, newBytes: number): void {
+  if (usedBytes + newBytes > SHARED_SPACE_STORAGE_MAX_BYTES) {
+    const left = Math.max(0, SHARED_SPACE_STORAGE_MAX_BYTES - usedBytes);
+    throw new AppError(
+      `Spazio pieno: restano ${formatSharedSpaceBytes(left)} su ${formatSharedSpaceBytes(SHARED_SPACE_STORAGE_MAX_BYTES)}. Elimina qualche file per caricarne altri.`,
+      400,
+      'STORAGE_FULL'
+    );
+  }
+}
 
 const NOTIFICATION_WINDOW_DAYS = 30;
 const NOTIFICATION_LIMIT = 30;
@@ -59,6 +93,7 @@ const nodeSummarySelect = {
   updatedByUserId: true,
   createdAt: true,
   updatedAt: true,
+  file: { select: { sizeBytes: true, mimeType: true } },
 } satisfies Prisma.SharedSpaceNodeSelect;
 type NodeSummaryRow = Prisma.SharedSpaceNodeGetPayload<{ select: typeof nodeSummarySelect }>;
 
@@ -159,10 +194,11 @@ export class SharedSpaceService {
       where: { id: spaceId },
       include: { members: { orderBy: { createdAt: 'asc' } } },
     });
-    const [nodes, openTodos, allTodos] = await Promise.all([
+    const [nodes, openTodos, allTodos, storageUsedBytes] = await Promise.all([
       prisma.sharedSpaceNode.findMany({ where: { spaceId }, select: nodeSummarySelect, orderBy: { name: 'asc' } }),
       prisma.sharedSpaceTodoItem.groupBy({ by: ['nodeId'], where: { node: { spaceId }, done: false }, _count: true }),
       prisma.sharedSpaceTodoItem.groupBy({ by: ['nodeId'], where: { node: { spaceId } }, _count: true }),
+      this.storageUsed(spaceId),
     ]);
     const open = new Map(openTodos.map((t) => [t.nodeId, t._count]));
     const total = new Map(allTodos.map((t) => [t.nodeId, t._count]));
@@ -174,6 +210,8 @@ export class SharedSpaceService {
       myMemberId: me.id,
       isOwner: space.ownerUserId === user.id,
       nodes: nodes.map((n) => this.toNodeDTO(n, names, open.get(n.id) ?? 0, total.get(n.id) ?? 0)),
+      storageUsedBytes,
+      storageMaxBytes: SHARED_SPACE_STORAGE_MAX_BYTES,
     };
   }
 
@@ -303,7 +341,11 @@ export class SharedSpaceService {
 
   async getNode(spaceId: string, nodeId: string, user: AuthUser): Promise<SharedSpaceItemDTO> {
     await this.requireMembership(spaceId, user);
-    const node = await this.requireNode(spaceId, nodeId);
+    const node = await prisma.sharedSpaceNode.findFirst({
+      where: { id: nodeId, spaceId },
+      select: { ...nodeSummarySelect, content: true },
+    });
+    if (!node) throw new AppError('Elemento non trovato', 404, 'NOT_FOUND');
     const [names, todos] = await Promise.all([
       this.nameByUser(spaceId),
       node.type === 'TODO'
@@ -347,6 +389,68 @@ export class SharedSpaceService {
     await this.requireMembership(spaceId, user);
     await this.requireNode(spaceId, nodeId);
     await prisma.sharedSpaceNode.delete({ where: { id: nodeId } });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Files
+  // ---------------------------------------------------------------------------
+
+  private async storageUsed(spaceId: string): Promise<number> {
+    const { _sum } = await prisma.sharedSpaceFile.aggregate({ where: { spaceId }, _sum: { sizeBytes: true } });
+    return _sum.sizeBytes ?? 0;
+  }
+
+  /** A new FILE node with its bytes, within the per-file and per-space limits */
+  async uploadFile(spaceId: string, user: AuthUser, input: UploadSharedSpaceFileDTO): Promise<{ id: string }> {
+    await this.requireMembership(spaceId, user);
+    const parentId = await this.requireFolder(spaceId, input.parentId);
+    const data = decodeSpaceFile(input.content);
+    const count = await prisma.sharedSpaceNode.count({ where: { spaceId } });
+    if (count >= SHARED_SPACE_MAX_NODES) {
+      throw new AppError(`Uno spazio può contenere al massimo ${SHARED_SPACE_MAX_NODES} elementi`, 400, 'TOO_MANY_NODES');
+    }
+    // Serializable: two uploads at once cannot both squeeze under the cap
+    const node = await prisma.$transaction(
+      async (tx) => {
+        const { _sum } = await tx.sharedSpaceFile.aggregate({ where: { spaceId }, _sum: { sizeBytes: true } });
+        assertSpaceHasRoom(_sum.sizeBytes ?? 0, data.byteLength);
+        return tx.sharedSpaceNode.create({
+          data: {
+            spaceId,
+            parentId,
+            type: 'FILE',
+            name: input.fileName,
+            createdByUserId: user.id,
+            updatedByUserId: user.id,
+            file: {
+              create: {
+                spaceId,
+                fileName: input.fileName,
+                mimeType: input.mimeType,
+                sizeBytes: data.byteLength,
+                data,
+                uploadedByUserId: user.id,
+              },
+            },
+          },
+        });
+      },
+      { isolationLevel: 'Serializable' }
+    );
+    return { id: node.id };
+  }
+
+  /** The bytes, with the name the node has now (it may have been renamed) */
+  async getFile(
+    spaceId: string,
+    nodeId: string,
+    user: AuthUser
+  ): Promise<{ fileName: string; mimeType: string; data: Uint8Array }> {
+    await this.requireMembership(spaceId, user);
+    const node = await this.requireNodeOfType(spaceId, nodeId, 'FILE');
+    const file = await prisma.sharedSpaceFile.findUnique({ where: { nodeId } });
+    if (!file) throw new AppError('File non trovato', 404, 'NOT_FOUND');
+    return { fileName: node.name, mimeType: file.mimeType, data: file.data };
   }
 
   // ---------------------------------------------------------------------------
@@ -549,6 +653,8 @@ export class SharedSpaceService {
       name: n.name,
       todoOpen,
       todoTotal,
+      fileSize: n.file?.sizeBytes ?? null,
+      fileMimeType: n.file?.mimeType ?? null,
       createdByName: n.createdByUserId ? names.get(n.createdByUserId) ?? null : null,
       updatedByName: n.updatedByUserId ? names.get(n.updatedByUserId) ?? null : null,
       createdAt: n.createdAt.toISOString(),

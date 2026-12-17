@@ -6,9 +6,27 @@ import type { TricountInviteResultDTO } from './tricount-types';
 // Google accounts invited by email, like Tricount groups and shared calendars
 // =============================================================================
 
-/** What a node of a space's tree can be. Files and tables come in a later phase. */
-export const SHARED_SPACE_NODE_TYPES = ['FOLDER', 'NOTE', 'TODO'] as const;
+/** What a node of a space's tree can be. Tables come in a later phase. */
+export const SHARED_SPACE_NODE_TYPES = ['FOLDER', 'NOTE', 'TODO', 'FILE'] as const;
 export type SharedSpaceNodeType = (typeof SHARED_SPACE_NODE_TYPES)[number];
+/** Created empty from a name; a FILE only comes from an upload */
+export const SHARED_SPACE_CREATABLE_NODE_TYPES = ['FOLDER', 'NOTE', 'TODO'] as const;
+
+/**
+ * Files live in Postgres (like Tricount receipts), so both limits keep the
+ * database small: one file at most 10 MB, a whole space at most 100 MB.
+ */
+export const SHARED_SPACE_FILE_MAX_BYTES = 10 * 1024 * 1024;
+export const SHARED_SPACE_STORAGE_MAX_BYTES = 100 * 1024 * 1024;
+export const SHARED_SPACE_FILE_NAME_MAX_LENGTH = 120;
+/** Shown in the page (images) or in a PDF viewer; everything else is only downloaded */
+export const SHARED_SPACE_PREVIEW_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf',
+] as const;
 
 export const SHARED_SPACE_NOTE_MAX_LENGTH = 50_000;
 export const SHARED_SPACE_TODO_TEXT_MAX_LENGTH = 300;
@@ -39,6 +57,9 @@ export interface SharedSpaceNodeDTO {
   /** TODO only: items still to do and all items */
   todoOpen: number;
   todoTotal: number;
+  /** FILE only */
+  fileSize: number | null;
+  fileMimeType: string | null;
   createdByName: string | null;
   updatedByName: string | null;
   createdAt: string;
@@ -79,8 +100,11 @@ export interface SharedSpaceDTO {
   members: SharedSpaceMemberDTO[];
   myMemberId: string;
   isOwner: boolean;
-  /** The whole tree, flat: folders, notes and lists with their parentId */
+  /** The whole tree, flat: folders, notes, lists and files with their parentId */
   nodes: SharedSpaceNodeDTO[];
+  /** Bytes of all the space's files, against SHARED_SPACE_STORAGE_MAX_BYTES */
+  storageUsedBytes: number;
+  storageMaxBytes: number;
 }
 
 export interface CreateSharedSpaceDTO {
@@ -104,6 +128,15 @@ export interface CreateSharedSpaceNodeDTO {
 /** Rename and/or move (parentId null moves to the top level) */
 export interface UpdateSharedSpaceNodeDTO {
   name?: string;
+  parentId?: string | null;
+}
+
+export interface UploadSharedSpaceFileDTO {
+  fileName: string;
+  /** As the browser reported it; stored only as a hint for preview and download */
+  mimeType: string;
+  /** The file, base64 encoded */
+  content: string;
   parentId?: string | null;
 }
 
@@ -238,7 +271,7 @@ export const createSharedSpaceMemberSchema = z.object({
 });
 
 export const createSharedSpaceNodeSchema = z.object({
-  type: z.enum(SHARED_SPACE_NODE_TYPES),
+  type: z.enum(SHARED_SPACE_CREATABLE_NODE_TYPES),
   name: nodeNameSchema,
   parentId: sharedSpaceIdSchema.nullable().optional(),
 });
@@ -249,6 +282,33 @@ export const updateSharedSpaceNodeSchema = z
     parentId: sharedSpaceIdSchema.nullable().optional(),
   })
   .refine((data) => data.name !== undefined || data.parentId !== undefined, { message: 'Niente da modificare' });
+
+export const uploadSharedSpaceFileSchema = z.object({
+  fileName: z
+    .string()
+    .trim()
+    .min(1, 'Nome del file mancante')
+    .transform((name) => name.replace(/[\\/\u0000-\u001f]/g, '_').slice(0, SHARED_SPACE_FILE_NAME_MAX_LENGTH)),
+  mimeType: z
+    .string()
+    .trim()
+    .max(120)
+    .transform((type) => (/^[\w.+-]+\/[\w.+-]+$/.test(type) ? type.toLowerCase() : 'application/octet-stream')),
+  // Cheap upper bound on the encoded text; the decoded size is checked server-side
+  content: z
+    .string()
+    .min(1, 'Il file è vuoto')
+    .max(Math.ceil((SHARED_SPACE_FILE_MAX_BYTES * 4) / 3) + 4096, 'Il file è troppo grande'),
+  parentId: sharedSpaceIdSchema.nullable().optional(),
+});
+
+/** "2,4 MB", "830 KB" */
+export function formatSharedSpaceBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (Math.round(bytes / 1024) < 1024) return `${Math.round(bytes / 1024)} KB`;
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toLocaleString('it-IT', { maximumFractionDigits: mb < 100 ? 1 : 0 })} MB`;
+}
 
 export const saveSharedSpaceNoteSchema = z.object({
   content: z.string().max(SHARED_SPACE_NOTE_MAX_LENGTH, 'La nota è troppo lunga'),
