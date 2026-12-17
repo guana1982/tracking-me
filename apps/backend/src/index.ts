@@ -31,6 +31,7 @@ import { kitchenRoutes } from './routes/kitchen.routes.js';
 import { tricountRoutes } from './routes/tricount.routes.js';
 import { tricountReceiptRoutes } from './routes/tricount-receipt.routes.js';
 import { sharedCalendarFeedRoutes, sharedCalendarRoutes } from './routes/shared-calendar.routes.js';
+import { sharedSpaceRoutes } from './routes/shared-space.routes.js';
 import { errorHandler } from './lib/error-handler.js';
 import authPlugin from './auth/auth.plugin.js';
 import { authRoutes } from './auth/auth.routes.js';
@@ -195,6 +196,7 @@ await fastify.register(kitchenRoutes, { prefix: '/api/kitchen' });
 await fastify.register(tricountRoutes, { prefix: '/api/tricount' });
 await fastify.register(tricountReceiptRoutes, { prefix: '/api/tricount' });
 await fastify.register(sharedCalendarRoutes, { prefix: '/api/shared-calendars' });
+await fastify.register(sharedSpaceRoutes, { prefix: '/api/shared-spaces' });
 // Public iCal feeds (secret token in the path, outside /api so no login)
 await fastify.register(sharedCalendarFeedRoutes, { prefix: '/ical' });
 

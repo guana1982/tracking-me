@@ -22,3 +22,4 @@ export * from './tricount-types';
 export * from './tricount-schemas';
 export * from './tricount-receipt';
 export * from './shared-calendar';
+export * from './shared-space';

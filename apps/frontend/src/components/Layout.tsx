@@ -14,6 +14,7 @@ import {
   ShoppingCart,
   Users,
   CalendarDays,
+  FolderOpen,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn, formatPeriodKey, getCurrentPeriodKey, getAllPeriodsForYear } from '../lib/utils';
@@ -45,8 +46,15 @@ export function Layout() {
   const isKitchenPage = location.pathname.startsWith('/spesa');
   const isTricountPage = location.pathname.startsWith('/tricount');
   const isCalendarPage = location.pathname.startsWith('/calendario');
+  const isSharedPage = location.pathname.startsWith('/condivisi');
   const showBudgetContext =
-    !isCashFlowPage && !isPortfolioPage && !isFoodPage && !isKitchenPage && !isTricountPage && !isCalendarPage;
+    !isCashFlowPage &&
+    !isPortfolioPage &&
+    !isFoodPage &&
+    !isKitchenPage &&
+    !isTricountPage &&
+    !isCalendarPage &&
+    !isSharedPage;
   const appTitle = isCashFlowPage
     ? 'Net Worth'
     : isPortfolioPage
@@ -59,7 +67,9 @@ export function Layout() {
             ? 'Tricount'
             : isCalendarPage
               ? 'Calendario condiviso'
-              : 'Budget';
+              : isSharedPage
+                ? 'Condivisi'
+                : 'Budget';
 
   const budgetRule = dashboard?.budgetRule || { needsPct: 65, wantsPct: 25, savingsPct: 10 };
   const isMonthClosed = dashboard?.monthPeriod?.isClosed ?? false;
@@ -69,6 +79,7 @@ export function Layout() {
     { to: '/expenses', icon: Receipt, label: 'Spese' },
     { to: '/tricount', icon: Users, label: 'Tricount' },
     { to: '/calendario', icon: CalendarDays, label: 'Calendario' },
+    { to: '/condivisi', icon: FolderOpen, label: 'Condivisi' },
     { to: '/spesa', icon: ShoppingCart, label: 'Spesa' },
     { to: '/food', icon: UtensilsCrossed, label: 'Diario' },
     { to: '/cash-flow', icon: LineChart, label: 'Cash Flow' },
