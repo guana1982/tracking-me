@@ -159,7 +159,7 @@ export function EditNodeSheet({
           <input id="edit-node-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
         </div>
         <div>
-          <label className="label" htmlFor="edit-node-parent">Si trova in</label>
+          <label className="label" htmlFor="edit-node-parent">Posizione (scegli una cartella per spostarlo)</label>
           <select id="edit-node-parent" className="input" value={parentId} onChange={(e) => setParentId(e.target.value)}>
             <option value="">{spaceName} (primo livello)</option>
             {targets.map((t) => (

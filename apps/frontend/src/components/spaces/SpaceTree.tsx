@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, File, FileImage, FileSpreadsheet, FileText, 
 import type { SharedSpaceNodeDTO, SharedSpaceNodeType } from '@budget/shared';
 import { sharedSpaceAncestors } from '@budget/shared';
 import { cn } from '../../lib/utils';
+import type { NodeDnd } from './useNodeDnd';
 
 export const NODE_ICONS: Record<SharedSpaceNodeType, typeof Folder> = {
   FOLDER: Folder,
@@ -46,11 +47,13 @@ export function SpaceTree({
   nodes,
   selectedId,
   onSelect,
+  dnd,
 }: {
   spaceName: string;
   nodes: SharedSpaceNodeDTO[];
   selectedId: string | null;
   onSelect: (nodeId: string | null) => void;
+  dnd: NodeDnd;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const ancestorKey = useMemo(
@@ -69,6 +72,14 @@ export function SpaceTree({
     });
   }, [ancestorKey, selectedId, nodes]);
 
+  // Holding something over a closed folder opens it, to drop deeper
+  const hoveredFolder = nodes.find((n) => n.type === 'FOLDER' && dnd.isOver(n.id))?.id ?? null;
+  useEffect(() => {
+    if (!hoveredFolder) return;
+    const timer = window.setTimeout(() => setExpanded((prev) => new Set(prev).add(hoveredFolder)), 700);
+    return () => window.clearTimeout(timer);
+  }, [hoveredFolder]);
+
   const toggle = (id: string) =>
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -84,9 +95,14 @@ export function SpaceTree({
       return (
         <li key={node.id}>
           <div
+            {...dnd.dragProps(node)}
+            {...(node.type === 'FOLDER' ? dnd.dropProps(node.id) : {})}
+            title="Trascina per spostare"
             className={cn(
               'flex items-center rounded-lg pr-2 text-sm',
-              node.id === selectedId ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+              node.id === selectedId ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100',
+              dnd.draggingId === node.id && 'opacity-40',
+              dnd.isOver(node.id) && 'bg-violet-100 ring-2 ring-violet-400 text-slate-900'
             )}
             style={{ paddingLeft: 4 + depth * 14 }}
           >
@@ -131,9 +147,11 @@ export function SpaceTree({
       <button
         type="button"
         onClick={() => onSelect(null)}
+        {...dnd.dropProps(null)}
         className={cn(
           'mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left font-semibold',
-          selectedId === null ? 'bg-slate-900 text-white' : 'text-slate-900 hover:bg-slate-100'
+          selectedId === null ? 'bg-slate-900 text-white' : 'text-slate-900 hover:bg-slate-100',
+          dnd.isOver(null) && 'bg-violet-100 ring-2 ring-violet-400 text-slate-900'
         )}
       >
         <FolderOpen className={cn('w-4 h-4', selectedId === null ? 'text-white' : 'text-amber-500')} />

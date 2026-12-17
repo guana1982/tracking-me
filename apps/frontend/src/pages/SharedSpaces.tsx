@@ -51,6 +51,7 @@ import { FileViewer } from '../components/spaces/FileViewer';
 import { CreateNodeSheet, EditNodeSheet, NODE_LABELS } from '../components/spaces/NodeSheets';
 import { NoteEditor } from '../components/spaces/NoteEditor';
 import { TodoList } from '../components/spaces/TodoList';
+import { type NodeDnd, useNodeDnd } from '../components/spaces/useNodeDnd';
 
 const LAST_SPACE_KEY = 'shared-space:last';
 /** What the "Nuovo" menus offer, in order; FILE opens the file picker */
@@ -236,6 +237,23 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
   const [invites, setInvites] = useState<SharedSpaceInviteResultDTO[]>(
     () => (location.state as { invites?: SharedSpaceInviteResultDTO[] } | null)?.invites ?? []
   );
+  const [moved, setMoved] = useState<{ node: SharedSpaceNodeDTO; from: string | null; to: string | null } | null>(null);
+
+  const folderName = (folderId: string | null) =>
+    folderId ? space?.nodes.find((n) => n.id === folderId)?.name ?? 'cartella' : space?.name ?? '';
+  const moveNode = (node: SharedSpaceNodeDTO, to: string | null, isUndo = false) =>
+    updateNode.mutate(
+      { nodeId: node.id, data: { parentId: to } },
+      { onSuccess: () => setMoved(isUndo ? null : { node, from: node.parentId, to }) }
+    );
+  const dnd = useNodeDnd(space?.nodes ?? [], (node, to) => moveNode(node, to));
+
+  // The "moved" notice goes away on its own
+  useEffect(() => {
+    if (!moved) return;
+    const timer = window.setTimeout(() => setMoved(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [moved]);
 
   useEffect(() => {
     if (space) rememberSpace(space.id);
@@ -302,6 +320,23 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
         }}
       />
       {upload && <UploadNotice upload={upload} onClose={() => setUpload(null)} />}
+      {moved && (
+        <div className="flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm text-violet-900" role="status">
+          <p className="min-w-0 flex-1 truncate">
+            "{moved.node.name}" spostato in <strong>{folderName(moved.to)}</strong>
+          </p>
+          <button
+            type="button"
+            onClick={() => moveNode({ ...moved.node, parentId: moved.to }, moved.from, true)}
+            className="text-xs font-semibold text-violet-700 hover:underline"
+          >
+            Annulla
+          </button>
+        </div>
+      )}
+      {updateNode.error && !editing && (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">{errorMessage(updateNode.error)}</p>
+      )}
 
       {invites.map((invite) => (
         <InviteNotice
@@ -314,7 +349,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
       <div className="md:grid md:grid-cols-[240px_minmax(0,1fr)] md:gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <aside className="hidden md:block">
           <div className="card p-2 sticky top-4 max-h-[calc(100vh-10rem)] overflow-y-auto">
-            <SpaceTree spaceName={space.name} nodes={space.nodes} selectedId={current?.id ?? null} onSelect={open} />
+            <SpaceTree spaceName={space.name} nodes={space.nodes} selectedId={current?.id ?? null} onSelect={open} dnd={dnd} />
             <StorageMeter used={space.storageUsedBytes} max={space.storageMaxBytes} />
           </div>
         </aside>
@@ -336,7 +371,12 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
             void uploadFiles(Array.from(e.dataTransfer.files));
           }}
         >
-          <Breadcrumb space={space} current={current} onOpen={open} onEdit={current ? () => setEditing(current) : undefined} />
+          <Breadcrumb space={space} current={current} onOpen={open} onEdit={current ? () => setEditing(current) : undefined} dnd={dnd} />
+          {space.nodes.length > 1 && (!current || current.type === 'FOLDER') && (
+            <p className="hidden md:block -mt-1 px-1 text-xs text-slate-400">
+              Trascina file, note, liste e cartelle su una cartella (qui, nell'albero o nel percorso) per spostarli.
+            </p>
+          )}
           {nodeId && !current ? (
             <div className="card text-center py-10">
               <p className="font-medium text-slate-700">Elemento non trovato</p>
@@ -352,6 +392,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
               onOpen={open}
               onEdit={setEditing}
               onCreate={onCreate}
+              dnd={dnd}
             />
           ) : (
             <ItemPane key={current.id} spaceId={space.id} node={current} />
@@ -553,12 +594,15 @@ function Breadcrumb({
   current,
   onOpen,
   onEdit,
+  dnd,
 }: {
   space: SharedSpaceDTO;
   current: SharedSpaceNodeDTO | null;
   onOpen: (nodeId: string | null) => void;
   onEdit?: () => void;
+  dnd: NodeDnd;
 }) {
+  const dropRing = (folderId: string | null) => dnd.isOver(folderId) && 'bg-violet-100 ring-2 ring-violet-400 text-slate-900';
   const path = current ? sharedSpaceAncestors(space.nodes, current.id) : [];
   const Icon = current ? nodeIcon(current) : FolderOpen;
   return (
@@ -567,14 +611,20 @@ function Breadcrumb({
         <button
           type="button"
           onClick={() => onOpen(null)}
-          className={cn('rounded px-1 hover:bg-slate-100', current ? 'text-slate-500' : 'font-semibold text-slate-900')}
+          {...dnd.dropProps(null)}
+          className={cn('rounded px-1 hover:bg-slate-100', current ? 'text-slate-500' : 'font-semibold text-slate-900', dropRing(null))}
         >
           {space.name}
         </button>
         {path.map((folder) => (
           <span key={folder.id} className="flex items-center gap-1 min-w-0">
             <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-300" />
-            <button type="button" onClick={() => onOpen(folder.id)} className="truncate rounded px-1 text-slate-500 hover:bg-slate-100">
+            <button
+              type="button"
+              onClick={() => onOpen(folder.id)}
+              {...dnd.dropProps(folder.id)}
+              className={cn('truncate rounded px-1 text-slate-500 hover:bg-slate-100', dropRing(folder.id))}
+            >
               {folder.name}
             </button>
           </span>
@@ -632,12 +682,14 @@ function FolderContents({
   onOpen,
   onEdit,
   onCreate,
+  dnd,
 }: {
   nodes: SharedSpaceNodeDTO[];
   folderId: string | null;
   onOpen: (nodeId: string) => void;
   onEdit: (node: SharedSpaceNodeDTO) => void;
   onCreate: (type: SharedSpaceNodeType) => void;
+  dnd: NodeDnd;
 }) {
   const items = childrenOf(nodes, folderId);
   if (items.length === 0) {
@@ -671,7 +723,16 @@ function FolderContents({
       {items.map((node) => {
         const Icon = nodeIcon(node);
         return (
-          <li key={node.id} className="flex items-center gap-1 pr-2 hover:bg-slate-50">
+          <li
+            key={node.id}
+            {...dnd.dragProps(node)}
+            {...(node.type === 'FOLDER' ? dnd.dropProps(node.id) : {})}
+            className={cn(
+              'flex items-center gap-1 pr-2 hover:bg-slate-50',
+              dnd.draggingId === node.id && 'opacity-40',
+              dnd.isOver(node.id) && 'bg-violet-50 ring-2 ring-inset ring-violet-400'
+            )}
+          >
             <button type="button" onClick={() => onOpen(node.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
               <Icon className={cn('w-5 h-5 shrink-0', NODE_ICON_COLORS[node.type])} />
               <span className="min-w-0 flex-1">
@@ -684,7 +745,8 @@ function FolderContents({
               type="button"
               onClick={() => onEdit(node)}
               className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              aria-label={`Altre azioni per ${node.name}`}
+              aria-label={`Rinomina, sposta o elimina ${node.name}`}
+              title="Rinomina, sposta o elimina"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
