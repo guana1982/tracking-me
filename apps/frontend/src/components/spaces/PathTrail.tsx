@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp, ChevronDown, ChevronRight, Folder, FolderOpen, Home, MoreHorizontal, Pencil } from 'lucide-react';
+import { ArrowUp, ChevronRight, Folder, FolderOpen, Home, MoreHorizontal, Pencil } from 'lucide-react';
 import type { SharedSpaceNodeDTO } from '@budget/shared';
 import { sharedSpaceAncestors } from '@budget/shared';
 import { childrenOf, NODE_ICON_COLORS, nodeIcon } from './SpaceTree';
@@ -11,7 +11,6 @@ const MAX_VISIBLE = 4;
 const STEP = 18;
 /** Sub-folders listed under the open one before "+N altre" */
 const MAX_CHILDREN = 6;
-const CHILDREN_KEY = 'shared-space:trail-children';
 
 interface Level {
   id: string | null;
@@ -27,8 +26,8 @@ const countLabel = (nodes: SharedSpaceNodeDTO[], folderId: string | null) => {
 /**
  * Where you are, on a phone: the levels from the space down to the open
  * folder (or note, or list), one under the other like a small tree. Every
- * level above is a tap away, and ↑ goes up one. Tapping the open folder
- * shows or hides its sub-folders under it, so you can also go down.
+ * level above is a tap away, ↑ goes up one, and the open folder's
+ * sub-folders are listed under it to go down.
  */
 export function PathTrail({
   spaceName,
@@ -47,14 +46,8 @@ export function PathTrail({
   className?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  // Remembered, so going down level after level keeps the sub-folders in view
-  const [showChildren, setShowChildren] = useState(() => localStorage.getItem(CHILDREN_KEY) !== 'hidden');
   const [allChildren, setAllChildren] = useState(false);
   useEffect(() => setAllChildren(false), [current?.id]);
-  const toggleChildren = () => {
-    localStorage.setItem(CHILDREN_KEY, showChildren ? 'hidden' : 'shown');
-    setShowChildren(!showChildren);
-  };
   const levels: Level[] = [
     { id: null, name: spaceName, node: null },
     ...(current ? sharedSpaceAncestors(nodes, current.id).concat(current) : []).map((n) => ({ id: n.id, name: n.name, node: n })),
@@ -66,10 +59,9 @@ export function PathTrail({
   const folded = !expanded && levels.length > MAX_VISIBLE + 1;
   const shown: (Level | 'fold')[] = folded ? [levels[0], 'fold', ...levels.slice(-3)] : levels;
 
-  // At the top of the space the title above already says where you are
-  if (!current) return null;
-
-  const subfolders = current.type === 'FOLDER' ? childrenOf(nodes, current.id).filter((n) => n.type === 'FOLDER') : [];
+  // On a phone this is the only way into sub-folders (no folder cards there), so they are always listed
+  const subfolders =
+    !current || current.type === 'FOLDER' ? childrenOf(nodes, current?.id ?? null).filter((n) => n.type === 'FOLDER') : [];
   const visibleChildren = allChildren ? subfolders : subfolders.slice(0, MAX_CHILDREN);
   const hereIndent = (shown.length - 1) * STEP;
   const childIndent = hereIndent + STEP;
@@ -134,17 +126,12 @@ export function PathTrail({
                   className="flex min-h-11 items-center gap-2.5 rounded-xl bg-amber-50/70 py-1.5 pl-2.5 pr-1 ring-1 ring-inset ring-amber-200/70"
                   style={{ marginLeft: indent }}
                 >
-                  {/* With sub-folders: show or hide them; otherwise show this level's contents again */}
+                  {/* Tapping the open level shows its contents again (clears a file, filter or search) */}
                   <button
                     type="button"
-                    onClick={() => (subfolders.length ? toggleChildren() : onOpen(level.id))}
+                    onClick={() => onOpen(level.id)}
                     className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-lg text-left active:opacity-70"
-                    aria-label={
-                      subfolders.length
-                        ? `${showChildren ? 'Nascondi' : 'Mostra'} le sottocartelle di ${level.name}`
-                        : `Apri ${level.name}`
-                    }
-                    aria-expanded={subfolders.length ? showChildren : undefined}
+                    aria-label={`Apri ${level.name}`}
                   >
                     <Icon className={cn('w-[18px] h-[18px] shrink-0', iconColor)} />
                     <span className="min-w-0 flex-1">
@@ -153,12 +140,6 @@ export function PathTrail({
                         <span className="block text-[11px] leading-tight text-slate-500">{countLabel(nodes, level.id)}</span>
                       )}
                     </span>
-                    {subfolders.length > 0 &&
-                      (showChildren ? (
-                        <ChevronDown className="w-4 h-4 shrink-0 text-slate-400" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
-                      ))}
                   </button>
                   {onEdit && level.node && (
                     <button
@@ -196,8 +177,7 @@ export function PathTrail({
             </li>
           );
         })}
-        {showChildren &&
-          visibleChildren.map((folder) => (
+        {visibleChildren.map((folder) => (
             <li key={folder.id} className="relative -mt-0.5">
               {childConnector}
               <button
@@ -213,7 +193,7 @@ export function PathTrail({
               </button>
             </li>
           ))}
-        {showChildren && !allChildren && subfolders.length > MAX_CHILDREN && (
+        {!allChildren && subfolders.length > MAX_CHILDREN && (
           <li className="relative -mt-0.5">
             {childConnector}
             <button
