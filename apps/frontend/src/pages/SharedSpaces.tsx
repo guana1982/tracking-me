@@ -47,6 +47,7 @@ import { InviteNotice } from '../components/InviteNotice';
 import { Sheet } from '../components/kitchen/Sheet';
 import { childrenOf, NODE_ICON_COLORS, NODE_ICONS, nodeIcon, SpaceTree } from '../components/spaces/SpaceTree';
 import { type BrowserFilter, FolderBrowser } from '../components/spaces/FolderBrowser';
+import { PathTrail } from '../components/spaces/PathTrail';
 import { FileViewerOverlay } from '../components/spaces/viewer/FileViewerOverlay';
 import { CreateNodeSheet, EditNodeSheet, NODE_LABELS } from '../components/spaces/NodeSheets';
 import { NoteEditor } from '../components/spaces/NoteEditor';
@@ -290,6 +291,9 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
     navigate(spacePath(space.id, id), {
       state: space.nodes.find((n) => n.id === id)?.type === 'FILE' ? { fromList: true } : undefined,
     });
+  // On a phone the trail ends at the folder under an open file, not at the file
+  const trailNode =
+    current?.type === 'FILE' ? (current.parentId ? space.nodes.find((n) => n.id === current.parentId) ?? null : null) : current;
   const showsFolder = !current || current.type === 'FOLDER' || current.type === 'FILE';
   const openFile = current?.type === 'FILE' ? current : null;
   const fileSiblings = openFile ? childrenOf(space.nodes, openFile.parentId).filter((n) => n.type === 'FILE') : [];
@@ -390,7 +394,16 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
             void uploadFiles(Array.from(e.dataTransfer.files));
           }}
         >
+          <PathTrail
+            className="md:hidden"
+            spaceName={space.name}
+            nodes={space.nodes}
+            current={trailNode}
+            onOpen={open}
+            onEdit={trailNode ? () => setEditing(trailNode) : undefined}
+          />
           <Breadcrumb
+            className="hidden md:flex"
             space={space}
             current={current}
             onOpen={open}
@@ -634,6 +647,7 @@ function Breadcrumb({
   dnd,
   showTree,
   onToggleTree,
+  className,
 }: {
   space: SharedSpaceDTO;
   current: SharedSpaceNodeDTO | null;
@@ -642,12 +656,13 @@ function Breadcrumb({
   dnd: NodeDnd;
   showTree: boolean;
   onToggleTree: () => void;
+  className?: string;
 }) {
   const dropRing = (folderId: string | null) => dnd.isOver(folderId) && 'bg-violet-100 ring-2 ring-violet-400 text-slate-900';
   const path = current ? sharedSpaceAncestors(space.nodes, current.id) : [];
   const Icon = current ? nodeIcon(current) : FolderOpen;
   return (
-    <div className="flex items-center gap-2 min-w-0">
+    <div className={cn('flex items-center gap-2 min-w-0', className)}>
       <button
         type="button"
         onClick={onToggleTree}
