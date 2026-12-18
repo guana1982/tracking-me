@@ -114,7 +114,7 @@ export function FolderBrowser({ nodes, folderId, spaceName, filter, onFilter, on
     <div className="space-y-4">
       {/* Pills, search, upload */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 lg:flex-1" role="tablist" aria-label="Mostra">
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 lg:flex-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Mostra">
           {FILTERS.map((f) => (
             <button
               key={f.id}
