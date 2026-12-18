@@ -169,9 +169,9 @@ export function FolderBrowser({ nodes, folderId, spaceName, filter, onFilter, on
         <EmptyFolder isRoot={!folderId} onCreate={onCreate} />
       ) : (
         <>
-          {/* Sub-folders as cards */}
+          {/* Sub-folders as cards (on a phone they are links in the "Dove sei" trail instead) */}
           {folders.length > 0 && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="hidden gap-3 md:grid md:grid-cols-3 xl:grid-cols-4">
               {folders.map((folder) => (
                 <div
                   key={folder.id}
