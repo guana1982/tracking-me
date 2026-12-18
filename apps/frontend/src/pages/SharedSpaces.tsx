@@ -240,6 +240,8 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
     () => (location.state as { invites?: SharedSpaceInviteResultDTO[] } | null)?.invites ?? []
   );
   const [filter, setFilter] = useState<BrowserFilter>('ALL');
+  // Bumped to reset the folder view (search) when its own level is tapped again
+  const [browserKey, setBrowserKey] = useState(0);
   const [showTree, setShowTree] = useState(() => localStorage.getItem(TREE_KEY) !== 'hidden');
   const toggleTree = () => {
     localStorage.setItem(TREE_KEY, showTree ? 'hidden' : 'shown');
@@ -399,7 +401,11 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
             spaceName={space.name}
             nodes={space.nodes}
             current={trailNode}
-            onOpen={open}
+            onOpen={(id) => {
+              setFilter('ALL');
+              if (id === nodeId) setBrowserKey((k) => k + 1);
+              else open(id);
+            }}
             onEdit={trailNode ? () => setEditing(trailNode) : undefined}
           />
           <Breadcrumb
@@ -422,6 +428,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
             </div>
           ) : showsFolder ? (
             <FolderBrowser
+              key={browserKey}
               nodes={space.nodes}
               folderId={folderId}
               spaceName={space.name}
