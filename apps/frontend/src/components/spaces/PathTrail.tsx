@@ -110,13 +110,21 @@ export function PathTrail({
                   className="flex min-h-11 items-center gap-2.5 rounded-xl bg-amber-50/70 py-1.5 pl-2.5 pr-1 ring-1 ring-inset ring-amber-200/70"
                   style={{ marginLeft: indent }}
                 >
-                  <Icon className={cn('w-[18px] h-[18px] shrink-0', iconColor)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-slate-900">{level.name}</span>
-                    {(!level.node || level.node.type === 'FOLDER') && (
-                      <span className="block text-[11px] leading-tight text-slate-500">{countLabel(nodes, level.id)}</span>
-                    )}
-                  </span>
+                  {/* Tapping the open level shows its contents again (clears a file, filter or search) */}
+                  <button
+                    type="button"
+                    onClick={() => onOpen(level.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-lg text-left active:opacity-70"
+                    aria-label={`Apri ${level.name}`}
+                  >
+                    <Icon className={cn('w-[18px] h-[18px] shrink-0', iconColor)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-900">{level.name}</span>
+                      {(!level.node || level.node.type === 'FOLDER') && (
+                        <span className="block text-[11px] leading-tight text-slate-500">{countLabel(nodes, level.id)}</span>
+                      )}
+                    </span>
+                  </button>
                   {onEdit && level.node && (
                     <button
                       type="button"
