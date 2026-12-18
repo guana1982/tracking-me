@@ -107,21 +107,21 @@ export function PathTrail({
               {isHere ? (
                 <div
                   aria-current="location"
-                  className="flex min-h-11 items-center gap-2.5 rounded-xl bg-slate-900 py-1.5 pl-2.5 pr-1 text-white"
+                  className="flex min-h-11 items-center gap-2.5 rounded-xl bg-amber-50/70 py-1.5 pl-2.5 pr-1 ring-1 ring-inset ring-amber-200/70"
                   style={{ marginLeft: indent }}
                 >
-                  <Icon className={cn('w-[18px] h-[18px] shrink-0', level.node ? iconColor : 'text-white')} />
+                  <Icon className={cn('w-[18px] h-[18px] shrink-0', iconColor)} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">{level.name}</span>
+                    <span className="block truncate text-sm font-semibold text-slate-900">{level.name}</span>
                     {(!level.node || level.node.type === 'FOLDER') && (
-                      <span className="block text-[11px] leading-tight text-slate-300">{countLabel(nodes, level.id)}</span>
+                      <span className="block text-[11px] leading-tight text-slate-500">{countLabel(nodes, level.id)}</span>
                     )}
                   </span>
                   {onEdit && level.node && (
                     <button
                       type="button"
                       onClick={onEdit}
-                      className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white"
+                      className="rounded-lg p-2 text-slate-400 hover:bg-white hover:text-slate-700"
                       aria-label={`Rinomina, sposta o elimina ${level.name}`}
                     >
                       <Pencil className="w-4 h-4" />
@@ -131,7 +131,7 @@ export function PathTrail({
                     <button
                       type="button"
                       onClick={() => onOpen(parent.id)}
-                      className="flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20"
+                      className="flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 shadow-sm ring-1 ring-slate-200 hover:text-slate-900"
                       aria-label={`Torna a ${parent.name}`}
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
