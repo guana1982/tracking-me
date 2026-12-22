@@ -181,8 +181,12 @@ describe('settings and script', () => {
       phone: '+39 333 1234567',
       notifyPower: true,
       notifyInternet: false,
+      pageAccess: false,
+      canControlAc: false,
     });
     expect(homeContactInputSchema.safeParse({ name: 'Anna' }).success).toBe(false);
+    // Page access goes by the Google email: a phone alone cannot open it
+    expect(homeContactInputSchema.safeParse({ name: 'Anna', phone: '+39 333 1234567', pageAccess: true }).success).toBe(false);
     expect(homeContactInputSchema.safeParse({ name: 'Anna', phone: 'javascript:1' }).success).toBe(false);
   });
 

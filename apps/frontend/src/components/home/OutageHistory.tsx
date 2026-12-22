@@ -20,7 +20,14 @@ const KINDS: Record<HomeOutageKind, { label: string; icon: typeof ZapOff; badge:
 };
 const FIRST_ROWS = 8;
 
-export function OutageHistory({ monitoringSince }: { monitoringSince: string | null }) {
+export function OutageHistory({
+  monitoringSince,
+  readOnly = false,
+}: {
+  monitoringSince: string | null;
+  /** A guest sees the notes but does not write or delete */
+  readOnly?: boolean;
+}) {
   const [days, setDays] = useState(30);
   const [selected, setSelected] = useState<HomeOutageDTO | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -84,7 +91,7 @@ export function OutageHistory({ monitoringSince }: { monitoringSince: string | n
         </>
       )}
 
-      {selected && <OutageSheet key={selected.id} outage={selected} onClose={() => setSelected(null)} />}
+      {selected && <OutageSheet key={selected.id} outage={selected} readOnly={readOnly} onClose={() => setSelected(null)} />}
     </section>
   );
 }
@@ -193,7 +200,15 @@ function OutageRow({ outage, onOpen }: { outage: HomeOutageDTO; onOpen: () => vo
   );
 }
 
-function OutageSheet({ outage, onClose }: { outage: HomeOutageDTO; onClose: () => void }) {
+function OutageSheet({
+  outage,
+  readOnly,
+  onClose,
+}: {
+  outage: HomeOutageDTO;
+  readOnly: boolean;
+  onClose: () => void;
+}) {
   const [note, setNote] = useState(outage.note ?? '');
   const save = useSetOutageNote();
   const remove = useDeleteOutage();
@@ -208,30 +223,32 @@ function OutageSheet({ outage, onClose }: { outage: HomeOutageDTO; onClose: () =
       subtitle={outage.endedAt ? `Durata ${formatMinutes(outage.durationMinutes)}` : 'Ancora in corso'}
       icon={<Icon className="w-5 h-5" />}
       footer={
-        <div className="flex items-center justify-between gap-2">
-          {outage.endedAt ? (
+        readOnly ? undefined : (
+          <div className="flex items-center justify-between gap-2">
+            {outage.endedAt ? (
+              <button
+                type="button"
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (window.confirm('Eliminare questa interruzione dallo storico?')) remove.mutate(outage.id, { onSuccess: onClose });
+                }}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-red-600 hover:bg-red-50"
+              >
+                <Trash2 className="w-4 h-4" /> Elimina
+              </button>
+            ) : (
+              <span />
+            )}
             <button
               type="button"
-              disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm('Eliminare questa interruzione dallo storico?')) remove.mutate(outage.id, { onSuccess: onClose });
-              }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-red-600 hover:bg-red-50"
+              className="btn btn-primary"
+              disabled={save.isPending}
+              onClick={() => save.mutate({ id: outage.id, note: note.trim() || null }, { onSuccess: onClose })}
             >
-              <Trash2 className="w-4 h-4" /> Elimina
+              Salva
             </button>
-          ) : (
-            <span />
-          )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={save.isPending}
-            onClick={() => save.mutate({ id: outage.id, note: note.trim() || null }, { onSuccess: onClose })}
-          >
-            Salva
-          </button>
-        </div>
+          </div>
+        )
       }
     >
       <div className="space-y-4">
@@ -246,17 +263,26 @@ function OutageSheet({ outage, onClose }: { outage: HomeOutageDTO; onClose: () =
           </div>
         </dl>
         <p className="text-xs text-slate-500">{outage.alerted ? 'Avviso inviato per email.' : 'Nessun avviso inviato.'}</p>
-        <div>
-          <label className="label" htmlFor="outage-note">Nota</label>
-          <textarea
-            id="outage-note"
-            className="input min-h-24"
-            maxLength={HOME_OUTAGE_NOTE_MAX_LENGTH}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Es. scattato il salvavita, riarmato da Anna"
-          />
-        </div>
+        {readOnly ? (
+          outage.note && (
+            <div>
+              <p className="label">Nota</p>
+              <p className="whitespace-pre-wrap text-sm text-slate-700">{outage.note}</p>
+            </div>
+          )
+        ) : (
+          <div>
+            <label className="label" htmlFor="outage-note">Nota</label>
+            <textarea
+              id="outage-note"
+              className="input min-h-24"
+              maxLength={HOME_OUTAGE_NOTE_MAX_LENGTH}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Es. scattato il salvavita, riarmato da Anna"
+            />
+          </div>
+        )}
         {error && <p className="text-sm text-red-600">{error.message}</p>}
       </div>
     </Sheet>

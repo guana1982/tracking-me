@@ -4,6 +4,9 @@ import {
   HOME_DEVICE_ROLES,
   HOME_MAX_CONTACTS,
   type HomeContactDTO,
+  type HomeContactSavedDTO,
+  type HomeInviteResultDTO,
+  type HomeSummaryDTO,
   type HomeInternetState,
   type HomeMonitorDTO,
   type HomeOutageDTO,
@@ -15,11 +18,12 @@ import {
   homeContactInputSchema,
 } from '@budget/shared';
 import type { z } from 'zod';
+import type { AuthUser } from '../auth/auth.middleware.js';
 import { AppError } from '../lib/error-handler.js';
 import { isMailConfigured, sendMail } from '../lib/mailer.js';
 import { prisma } from '../lib/prisma.js';
 import { buildShellyScript, nextAliveSince, nextHomeState, outageStats } from './home-monitor-logic.js';
-import { buildHomeAlertEmail, buildHomeTestEmail } from './home-monitor-mail.js';
+import { buildHomeAlertEmail, buildHomeInviteEmail, buildHomeTestEmail } from './home-monitor-mail.js';
 
 const CHECK_INTERVAL_MS = 30_000;
 /** A failed email is retried at every check, but nobody needs yesterday's alert */
@@ -31,12 +35,27 @@ type ContactInput = z.output<typeof homeContactInputSchema>;
 const monitorInclude = {
   devices: true,
   contacts: { orderBy: { createdAt: 'asc' } },
-  user: { select: { email: true } },
+  user: { select: { email: true, name: true } },
 } satisfies Prisma.HomeMonitorInclude;
 type MonitorRow = Prisma.HomeMonitorGetPayload<{ include: typeof monitorInclude }>;
+type ContactRow = MonitorRow['contacts'][number];
 type OutageRow = Prisma.HomeOutageGetPayload<object>;
 
-const pageLink = () => `${(process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '')}/casa`;
+const frontendUrl = () => (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+const pageLink = () => `${frontendUrl()}/casa`;
+/** The shared house's own address, so a guest who also has a house lands on the right one */
+export const homePageLink = (monitorId: string) => `${frontendUrl()}/casa/${encodeURIComponent(monitorId)}`;
+const normalizeEmail = (email: string | null | undefined) => (email ? email.trim().toLowerCase() : null);
+const ownerNameOf = (user: { name: string | null; email: string }) => user.name?.trim() || user.email;
+
+/** Who is asking about which house */
+export interface HomeAccess {
+  /** null when the owner asked about their own house and has never opened the page */
+  monitorId: string | null;
+  ownerUserId: string;
+  /** The contact row that lets a guest in; null for the owner */
+  guest: ContactRow | null;
+}
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
 function toOutageDTO(row: OutageRow, now: Date): HomeOutageDTO {
@@ -51,7 +70,7 @@ function toOutageDTO(row: OutageRow, now: Date): HomeOutageDTO {
   };
 }
 
-function toContactDTO(row: MonitorRow['contacts'][number]): HomeContactDTO {
+function toContactDTO(row: ContactRow): HomeContactDTO {
   return {
     id: row.id,
     name: row.name,
@@ -59,6 +78,24 @@ function toContactDTO(row: MonitorRow['contacts'][number]): HomeContactDTO {
     phone: row.phone,
     notifyPower: row.notifyPower,
     notifyInternet: row.notifyInternet,
+    pageAccess: row.pageAccess,
+    canControlAc: row.pageAccess && row.canControlAc,
+    invitedAt: iso(row.invitedAt),
+  };
+}
+
+/** A guest sees whom to call, not the others' emails and settings */
+function toGuestContactDTO(row: ContactRow): HomeContactDTO {
+  return {
+    id: row.id,
+    name: row.name,
+    email: null,
+    phone: row.phone,
+    notifyPower: false,
+    notifyInternet: false,
+    pageAccess: false,
+    canControlAc: false,
+    invitedAt: null,
   };
 }
 
@@ -197,8 +234,10 @@ class HomeMonitorService {
       kind === 'POWER' ? who.notifyPower : who.notifyInternet;
     const recipients = [
       ...(wants(monitor) ? [{ email: monitor.user.email, link: pageLink() as string | null }] : []),
-      // Contacts have no account here: no link to a page they cannot open
-      ...monitor.contacts.flatMap((c) => (c.email && wants(c) ? [{ email: c.email, link: null }] : [])),
+      // Only the ones who can open the page get a link to it
+      ...monitor.contacts.flatMap((c) =>
+        c.email && wants(c) ? [{ email: c.email, link: c.pageAccess ? homePageLink(monitor.id) : null }] : []
+      ),
     ];
     if (recipients.length === 0) return;
 
@@ -257,14 +296,71 @@ class HomeMonitorService {
     }
   }
 
-  async get(userId: string, apiBase: string): Promise<HomeMonitorDTO> {
-    const monitor = await this.getOrCreate(userId);
+  // --- Who can see which house -------------------------------------------------
+
+  /**
+   * Without homeId: the viewer's own house. With it: their own, or one whose owner
+   * gave page access to a contact with the viewer's Google email. Anything else is 404,
+   * so other houses stay invisible.
+   */
+  async resolveAccess(user: AuthUser, homeId?: string): Promise<HomeAccess> {
+    if (!homeId) {
+      const own = await prisma.homeMonitor.findUnique({ where: { userId: user.id }, select: { id: true } });
+      return { monitorId: own?.id ?? null, ownerUserId: user.id, guest: null };
+    }
+    const monitor = await prisma.homeMonitor.findUnique({ where: { id: homeId }, include: { contacts: true } });
+    if (monitor?.userId === user.id) return { monitorId: monitor.id, ownerUserId: user.id, guest: null };
+    const email = normalizeEmail(user.email);
+    const guest = email ? monitor?.contacts.find((c) => c.pageAccess && c.email === email) : undefined;
+    if (!monitor || !guest) throw new AppError('Casa non trovata', 404, 'NOT_FOUND');
+    return { monitorId: monitor.id, ownerUserId: monitor.userId, guest };
+  }
+
+  /** The viewer's own house (if they ever opened the page) and the ones shared with them */
+  async listHomes(user: AuthUser): Promise<HomeSummaryDTO[]> {
+    const email = normalizeEmail(user.email);
+    const include = {
+      devices: { select: { lastSeenAt: true } },
+      user: { select: { name: true, email: true, daikinAccount: { select: { id: true } } } },
+    } satisfies Prisma.HomeMonitorInclude;
+    const [own, shared] = await Promise.all([
+      prisma.homeMonitor.findUnique({ where: { userId: user.id }, include }),
+      email
+        ? prisma.homeMonitor.findMany({
+            where: { userId: { not: user.id }, contacts: { some: { email, pageAccess: true } } },
+            include,
+            orderBy: { createdAt: 'asc' },
+          })
+        : Promise.resolve([]),
+    ]);
+    const summary = (m: NonNullable<typeof own>, role: HomeSummaryDTO['role']): HomeSummaryDTO => ({
+      id: m.id,
+      name: m.name,
+      role,
+      ownerName: role === 'GUEST' ? ownerNameOf(m.user) : null,
+      inUse: m.devices.some((d) => d.lastSeenAt !== null) || m.user.daikinAccount !== null,
+      power: m.power as HomePowerState,
+      internet: m.internet as HomeInternetState,
+    });
+    return [...(own ? [summary(own, 'OWNER')] : []), ...shared.map((m) => summary(m, 'GUEST'))];
+  }
+
+  async get(user: AuthUser, apiBase: string, homeId?: string): Promise<HomeMonitorDTO> {
+    const access = await this.resolveAccess(user, homeId);
+    const guest = access.guest;
+    const monitor = guest
+      ? await prisma.homeMonitor.findUniqueOrThrow({ where: { id: access.monitorId! }, include: monitorInclude })
+      : await this.getOrCreate(user.id);
     const now = new Date();
     const openOutages = await prisma.homeOutage.findMany({
       where: { monitorId: monitor.id, endedAt: null },
       orderBy: { startedAt: 'desc' },
     });
     return {
+      id: monitor.id,
+      role: guest ? 'GUEST' : 'OWNER',
+      ownerName: ownerNameOf(monitor.user),
+      canControlAc: guest ? guest.canControlAc : true,
       name: monitor.name,
       power: monitor.power as HomePowerState,
       internet: monitor.internet as HomeInternetState,
@@ -275,7 +371,7 @@ class HomeMonitorService {
       notifyPower: monitor.notifyPower,
       notifyInternet: monitor.notifyInternet,
       ownerEmail: monitor.user.email,
-      devices: HOME_DEVICE_ROLES.flatMap((role) => {
+      devices: guest ? [] : HOME_DEVICE_ROLES.flatMap((role) => {
         const device = monitor.devices.find((d) => d.role === role);
         if (!device) return [];
         const pingUrl = `${apiBase}/casa/ping/${device.token}`;
@@ -289,7 +385,9 @@ class HomeMonitorService {
             now.getTime() - device.lastSeenAt.getTime() < monitor.offlineAfterMinutes * 60_000,
         };
       }),
-      contacts: monitor.contacts.map(toContactDTO),
+      contacts: guest
+        ? monitor.contacts.filter((c) => c.phone && c.id !== guest.id).map(toGuestContactDTO)
+        : monitor.contacts.map(toContactDTO),
       openOutages: openOutages.map((o) => toOutageDTO(o, now)),
       monitoringSince: iso(
         monitor.devices.reduce<Date | null>(
@@ -307,11 +405,12 @@ class HomeMonitorService {
     await prisma.homeMonitor.update({ where: { userId }, data });
   }
 
-  async history(userId: string, days: number): Promise<HomeOutageHistoryDTO> {
+  async history(user: AuthUser, days: number, homeId?: string): Promise<HomeOutageHistoryDTO> {
+    const { monitorId } = await this.resolveAccess(user, homeId);
     const now = new Date();
     const from = new Date(now.getTime() - days * DAY_MS);
     const rows = await prisma.homeOutage.findMany({
-      where: { monitor: { userId }, OR: [{ endedAt: null }, { endedAt: { gte: from } }] },
+      where: { monitorId: monitorId ?? '', OR: [{ endedAt: null }, { endedAt: { gte: from } }] },
       orderBy: { startedAt: 'desc' },
     });
     const statsOf = (kind: HomeOutageKind) => outageStats(rows.filter((r) => r.kind === kind), from, now);
@@ -339,23 +438,69 @@ class HomeMonitorService {
     if (count === 0) throw new AppError('Interruzione non trovata o ancora in corso', 404, 'NOT_FOUND');
   }
 
-  async addContact(userId: string, data: ContactInput): Promise<HomeContactDTO> {
+  async addContact(userId: string, data: ContactInput): Promise<HomeContactSavedDTO> {
     const monitor = await this.getOrCreate(userId);
     if (monitor.contacts.length >= HOME_MAX_CONTACTS) {
       throw new AppError(`Puoi aggiungere al massimo ${HOME_MAX_CONTACTS} persone`, 400, 'TOO_MANY_CONTACTS');
     }
     if (data.email) this.assertNewEmail(monitor, data.email);
-    return toContactDTO(await prisma.homeMonitorContact.create({ data: { ...data, monitorId: monitor.id } }));
+    const contact = await prisma.homeMonitorContact.create({
+      data: { ...data, canControlAc: data.pageAccess && data.canControlAc, monitorId: monitor.id },
+    });
+    return { id: contact.id, invite: contact.pageAccess ? await this.sendInvite(monitor, contact) : null };
   }
 
-  async updateContact(userId: string, contactId: string, data: Partial<ContactInput>): Promise<void> {
+  async updateContact(userId: string, contactId: string, data: Partial<ContactInput>): Promise<HomeContactSavedDTO> {
     const monitor = await this.getOrCreate(userId);
     const contact = monitor.contacts.find((c) => c.id === contactId);
     if (!contact) throw new AppError('Persona non trovata', 404, 'NOT_FOUND');
-    const { email, phone } = { ...contact, ...data };
-    if (!email && !phone) throw new AppError('Serve almeno un’email o un telefono', 400, 'CONTACT_UNREACHABLE');
+    const next = { ...contact, ...data };
+    if (!next.email && !next.phone) throw new AppError('Serve almeno un’email o un telefono', 400, 'CONTACT_UNREACHABLE');
+    if (next.pageAccess && !next.email) {
+      throw new AppError('Per aprire la pagina serve l’email del suo account Google', 400, 'NO_EMAIL');
+    }
     if (data.email) this.assertNewEmail(monitor, data.email, contactId);
-    await prisma.homeMonitorContact.update({ where: { id: contactId }, data });
+    const saved = await prisma.homeMonitorContact.update({
+      where: { id: contactId },
+      data: { ...data, canControlAc: next.pageAccess && next.canControlAc },
+    });
+    // A new invite only when access was just given, or now goes to another address
+    const newAccess = saved.pageAccess && (!contact.pageAccess || saved.email !== contact.email);
+    return { id: saved.id, invite: newAccess ? await this.sendInvite(monitor, saved) : null };
+  }
+
+  /** Sends the page invitation again, e.g. when the first one ended up in spam */
+  async resendInvite(userId: string, contactId: string): Promise<HomeInviteResultDTO> {
+    const monitor = await this.getOrCreate(userId);
+    const contact = monitor.contacts.find((c) => c.id === contactId);
+    if (!contact) throw new AppError('Persona non trovata', 404, 'NOT_FOUND');
+    if (!contact.pageAccess || !contact.email) {
+      throw new AppError('Questa persona non ha accesso alla pagina', 400, 'NO_PAGE_ACCESS');
+    }
+    return this.sendInvite(monitor, contact);
+  }
+
+  private async sendInvite(monitor: MonitorRow, contact: ContactRow): Promise<HomeInviteResultDTO> {
+    const email = contact.email!;
+    const link = homePageLink(monitor.id);
+    const inviterName = ownerNameOf(monitor.user);
+    const result = await sendMail({
+      to: email,
+      replyTo: monitor.user.email,
+      fromName: inviterName,
+      ...buildHomeInviteEmail({
+        inviterName,
+        inviteeName: contact.name,
+        inviteeEmail: email,
+        homeName: monitor.name,
+        canControlAc: contact.canControlAc,
+        link,
+      }),
+    });
+    if (result.status === 'SENT') {
+      await prisma.homeMonitorContact.update({ where: { id: contact.id }, data: { invitedAt: new Date() } });
+    }
+    return { status: result.status, email, link, ...(result.error ? { error: result.error } : {}) };
   }
 
   async removeContact(userId: string, contactId: string): Promise<void> {

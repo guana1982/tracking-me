@@ -1,10 +1,16 @@
 import { useState } from 'react';
 import { Copy, Mail, Send, X } from 'lucide-react';
-import type { TricountInviteResultDTO } from '@budget/shared';
+import type { HomeInviteResultDTO, TricountInviteResultDTO } from '@budget/shared';
 import { cn } from '../lib/utils';
 
 /** What happened to an invitation email, with the link to share by hand if it didn't go out */
-export function InviteNotice({ invite, onClose }: { invite: TricountInviteResultDTO; onClose: () => void }) {
+export function InviteNotice({
+  invite,
+  onClose,
+}: {
+  invite: TricountInviteResultDTO | HomeInviteResultDTO;
+  onClose: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {

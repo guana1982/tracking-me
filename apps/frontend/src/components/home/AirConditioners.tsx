@@ -43,12 +43,22 @@ export function AirConditioners({ daikin }: { daikin: DaikinStateDTO }) {
     <section className="space-y-3" aria-labelledby="daikin-title">
       <Header daikin={daikin} />
       {!daikin.configured ? (
-        <SetupSteps redirectUri={daikin.redirectUri} />
+        daikin.role === 'OWNER' && <SetupSteps redirectUri={daikin.redirectUri} />
       ) : !daikin.connected ? (
-        <ConnectCard />
+        daikin.role === 'OWNER' && <ConnectCard />
       ) : (
         <>
-          {daikin.needsReconnect && <ReconnectBanner />}
+          {daikin.needsReconnect &&
+            (daikin.role === 'OWNER' ? (
+              <ReconnectBanner />
+            ) : (
+              <Notice tone="amber" icon={CloudOff}>
+                Il collegamento a Daikin va rinnovato da chi ti ha condiviso la casa: per ora i dati non si aggiornano.
+              </Notice>
+            ))}
+          {daikin.role === 'GUEST' && !daikin.canControl && (
+            <p className="px-1 text-xs text-slate-500">Puoi vedere i condizionatori ma non comandarli.</p>
+          )}
           {daikin.lastError && !daikin.needsReconnect && (
             <Notice tone="amber" icon={AlertTriangle}>
               {daikin.lastError}
@@ -63,7 +73,11 @@ export function AirConditioners({ daikin }: { daikin: DaikinStateDTO }) {
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {daikin.units.map((unit) => (
-                <UnitCard key={unit.id} unit={unit} blocked={daikin.needsReconnect || daikin.blockedUntil !== null} />
+                <UnitCard
+                  key={unit.id}
+                  unit={unit}
+                  blocked={!daikin.canControl || daikin.needsReconnect || daikin.blockedUntil !== null}
+                />
               ))}
             </div>
           )}
@@ -75,7 +89,7 @@ export function AirConditioners({ daikin }: { daikin: DaikinStateDTO }) {
 
 function Header({ daikin }: { daikin: DaikinStateDTO }) {
   const refresh = useRefreshDaikin();
-  const showRefresh = daikin.connected && !daikin.needsReconnect;
+  const showRefresh = daikin.connected && !daikin.needsReconnect && daikin.canControl;
   const waiting = daikin.canRefreshAt !== null || daikin.blockedUntil !== null;
   return (
     <div className="flex items-end justify-between gap-3 px-1">

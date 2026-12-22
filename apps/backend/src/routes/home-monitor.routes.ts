@@ -3,6 +3,7 @@ import {
   homeContactInputSchema,
   homeOutageHistoryQuerySchema,
   homeTestEmailSchema,
+  homeViewQuerySchema,
   updateHomeContactSchema,
   updateHomeMonitorSchema,
   updateHomeOutageSchema,
@@ -16,11 +17,16 @@ type ContactParams = { Params: { contactId: string } };
 
 export const homeMonitorRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/', {
-    schema: { tags, summary: 'Power and internet state, plugs, contacts and settings' },
-    handler: async (request) => ({
-      success: true,
-      data: await homeMonitorService.get(request.authUser!.id, apiBaseUrl(request)),
-    }),
+    schema: { tags, summary: 'Power and internet state, plugs, contacts and settings (?home= for a shared house)' },
+    handler: async (request) => {
+      const { home } = homeViewQuerySchema.parse(request.query);
+      return { success: true, data: await homeMonitorService.get(request.authUser!, apiBaseUrl(request), home) };
+    },
+  });
+
+  fastify.get('/homes', {
+    schema: { tags, summary: 'The viewer’s own house and the ones shared with them' },
+    handler: async (request) => ({ success: true, data: await homeMonitorService.listHomes(request.authUser!) }),
   });
 
   fastify.put('/', {
@@ -35,7 +41,8 @@ export const homeMonitorRoutes: FastifyPluginAsync = async (fastify) => {
     schema: { tags, summary: 'Outages of the last N days with totals' },
     handler: async (request) => {
       const { days } = homeOutageHistoryQuerySchema.parse(request.query);
-      return { success: true, data: await homeMonitorService.history(request.authUser!.id, days) };
+      const { home } = homeViewQuerySchema.parse(request.query);
+      return { success: true, data: await homeMonitorService.history(request.authUser!, days, home) };
     },
   });
 
@@ -68,9 +75,19 @@ export const homeMonitorRoutes: FastifyPluginAsync = async (fastify) => {
     schema: { tags, summary: 'Change a contact' },
     handler: async (request) => {
       const data = updateHomeContactSchema.parse(request.body);
-      await homeMonitorService.updateContact(request.authUser!.id, request.params.contactId, data);
-      return { success: true };
+      return {
+        success: true,
+        data: await homeMonitorService.updateContact(request.authUser!.id, request.params.contactId, data),
+      };
     },
+  });
+
+  fastify.post<ContactParams>('/contacts/:contactId/invite', {
+    schema: { tags, summary: 'Send the page invitation again' },
+    handler: async (request) => ({
+      success: true,
+      data: await homeMonitorService.resendInvite(request.authUser!.id, request.params.contactId),
+    }),
   });
 
   fastify.delete<ContactParams>('/contacts/:contactId', {

@@ -50,6 +50,42 @@ export interface HomeContactDTO {
   phone: string | null;
   notifyPower: boolean;
   notifyInternet: boolean;
+  /** Can open the page signed in with Google using `email` (read-only) */
+  pageAccess: boolean;
+  /** With pageAccess: may also command the air conditioners */
+  canControlAc: boolean;
+  /** Last page invitation email, ISO */
+  invitedAt: string | null;
+}
+
+/** Who is looking at the page */
+export type HomeViewerRole = 'OWNER' | 'GUEST';
+
+export interface HomeInviteResultDTO {
+  status: 'SENT' | 'NOT_CONFIGURED' | 'FAILED';
+  email: string;
+  /** Page address to send by hand when the email did not go out */
+  link: string;
+  error?: string;
+}
+
+/** Answer to adding or changing a contact: the invite, when page access was just given */
+export interface HomeContactSavedDTO {
+  id: string;
+  invite: HomeInviteResultDTO | null;
+}
+
+/** A house the viewer can open: their own and the ones shared with them */
+export interface HomeSummaryDTO {
+  id: string;
+  name: string;
+  role: HomeViewerRole;
+  /** Who shares it; null for one's own */
+  ownerName: string | null;
+  /** Plugs have pinged or air conditioners are connected */
+  inUse: boolean;
+  power: HomePowerState;
+  internet: HomeInternetState;
 }
 
 export interface HomeOutageDTO {
@@ -65,6 +101,12 @@ export interface HomeOutageDTO {
 }
 
 export interface HomeMonitorDTO {
+  id: string;
+  role: HomeViewerRole;
+  /** Owner's display name, for the "shared by" line a guest sees */
+  ownerName: string;
+  /** The guest may command the air conditioners (always true for the owner) */
+  canControlAc: boolean;
   name: string;
   power: HomePowerState;
   internet: HomeInternetState;
@@ -77,7 +119,9 @@ export interface HomeMonitorDTO {
   notifyPower: boolean;
   notifyInternet: boolean;
   ownerEmail: string;
+  /** Empty for a guest: the ping addresses are secrets */
   devices: HomeDeviceDTO[];
+  /** For a guest only name and phone, to call someone */
   contacts: HomeContactDTO[];
   /** Outages still going on, newest first */
   openOutages: HomeOutageDTO[];
@@ -136,8 +180,11 @@ export const homeContactInputSchema = z
     phone: contactPhone.default(null),
     notifyPower: z.boolean().default(true),
     notifyInternet: z.boolean().default(false),
+    pageAccess: z.boolean().default(false),
+    canControlAc: z.boolean().default(false),
   })
-  .refine((c) => c.email || c.phone, { message: 'Email or phone required' });
+  .refine((c) => c.email || c.phone, { message: 'Email or phone required' })
+  .refine((c) => c.email || !c.pageAccess, { message: 'Page access needs an email' });
 export type HomeContactInputDTO = z.input<typeof homeContactInputSchema>;
 
 /** Spelled out: .partial() keeps the defaults, so a rename would reset the toggles */
@@ -147,6 +194,8 @@ export const updateHomeContactSchema = z.object({
   phone: contactPhone.optional(),
   notifyPower: z.boolean().optional(),
   notifyInternet: z.boolean().optional(),
+  pageAccess: z.boolean().optional(),
+  canControlAc: z.boolean().optional(),
 });
 export type UpdateHomeContactDTO = z.input<typeof updateHomeContactSchema>;
 
@@ -167,3 +216,6 @@ export const homeOutageHistoryQuerySchema = z.object({
 /** Without contactId the test goes to the owner */
 export const homeTestEmailSchema = z.object({ contactId: z.string().min(1).max(40).optional() });
 export type HomeTestEmailDTO = z.infer<typeof homeTestEmailSchema>;
+
+/** Which house a request is about; without it, the viewer's own */
+export const homeViewQuerySchema = z.object({ home: z.string().min(1).max(40).optional() });
