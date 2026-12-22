@@ -60,6 +60,7 @@ model User {
   sharedCalendarMemberships SharedCalendarMember[]
   sharedSpacesOwned      SharedSpace[]
   homeMonitor            HomeMonitor?
+  daikinAccount          DaikinAccount?
   sharedSpaceMemberships SharedSpaceMember[]
 
   @@index([googleId])
@@ -1497,4 +1498,54 @@ model HomeOutage {
   @@index([monitorId, startedAt])
   @@index([monitorId, endedAt])
   @@map("home_outages")
+}
+
+/// The owner's Daikin Onecta login and the reads of their air conditioners
+model DaikinAccount {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  // Encrypted with the server's key (lib/secret-box.ts)
+  accessToken      String
+  refreshToken     String
+  tokenExpiresAt   DateTime
+  // Daikin refused the refresh token: the owner has to sign in again
+  needsReconnect   Boolean   @default(false)
+  // Last successful read, and last try (the schedule goes by the try, so a failing cloud is not asked every minute)
+  lastReadAt       DateTime?
+  lastAttemptAt    DateTime?
+  lastError        String?
+  // From Daikin's x-ratelimit-remaining-day header
+  callsLeftToday   Int?
+  callsCountedAt   DateTime?
+  // Daikin answered 429 and asked to wait until then
+  blockedUntil     DateTime?
+  // Email when a unit has stayed on this many hours; null = no email
+  leftOnAlertHours Int?      @default(6)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  units DaikinUnit[]
+
+  @@map("daikin_accounts")
+}
+
+model DaikinUnit {
+  id          String    @id @default(cuid())
+  accountId   String
+  // Daikin's gateway device id
+  deviceId    String
+  // Whole device as last read (all management points), so commands can check what is settable
+  raw         Json
+  // First read that found it on; null while off
+  onSince     DateTime?
+  // "Still on" email for the current on-period
+  alertSentAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  account DaikinAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, deviceId])
+  @@map("daikin_units")
 }

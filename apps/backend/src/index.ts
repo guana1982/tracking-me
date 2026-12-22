@@ -34,6 +34,8 @@ import { sharedCalendarFeedRoutes, sharedCalendarRoutes } from './routes/shared-
 import { sharedSpaceRoutes } from './routes/shared-space.routes.js';
 import { homeMonitorPingRoutes, homeMonitorRoutes } from './routes/home-monitor.routes.js';
 import { homeMonitorService } from './services/home-monitor.service.js';
+import { daikinCallbackRoutes, daikinRoutes } from './routes/daikin.routes.js';
+import { daikinService } from './services/daikin.service.js';
 import { errorHandler } from './lib/error-handler.js';
 import authPlugin from './auth/auth.plugin.js';
 import { authRoutes } from './auth/auth.routes.js';
@@ -203,6 +205,9 @@ await fastify.register(sharedSpaceRoutes, { prefix: '/api/shared-spaces' });
 await fastify.register(homeMonitorRoutes, { prefix: '/api/home-monitor' });
 // Pings from the plugs at home (secret token in the path, outside /api so no login)
 await fastify.register(homeMonitorPingRoutes, { prefix: '/casa' });
+await fastify.register(daikinRoutes, { prefix: '/api/daikin' });
+// Daikin's sign-in sends the browser back here (outside /api: no login header on a redirect)
+await fastify.register(daikinCallbackRoutes, { prefix: '/daikin' });
 // Public iCal feeds (secret token in the path, outside /api so no login)
 await fastify.register(sharedCalendarFeedRoutes, { prefix: '/ical' });
 
@@ -210,6 +215,7 @@ await fastify.register(sharedCalendarFeedRoutes, { prefix: '/ical' });
 const gracefulShutdown = async () => {
   console.log('Shutting down gracefully...');
   homeMonitorService.stopChecker();
+  daikinService.stopPoller();
   await fastify.close();
   await prisma.$disconnect();
   process.exit(0);
@@ -224,6 +230,7 @@ const start = async () => {
     const port = Number(process.env.PORT) || 3001;
     await fastify.listen({ port, host: '0.0.0.0' });
     homeMonitorService.startChecker();
+    daikinService.startPoller();
     console.log(`\n🚀 Server running at http://localhost:${port}`);
     console.log(`📚 API Docs available at http://localhost:${port}/docs`);
   } catch (err) {

@@ -39,7 +39,7 @@ export interface HomeEmail {
   html: string;
 }
 
-function render(subject: string, accent: string, paragraphs: string[], link: string | null): HomeEmail {
+export function renderHomeEmail(subject: string, accent: string, paragraphs: string[], link: string | null): HomeEmail {
   const text = [...paragraphs, ...(link ? [`Apri la pagina Casa: ${link}`] : [])].join('\n\n');
   const body = paragraphs.map((p) => `<p style="margin:0 0 12px;line-height:1.5">${escapeHtml(p)}</p>`).join('\n');
   const button = link
@@ -64,7 +64,7 @@ export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
     const lasted = `È mancata per circa ${formatDuration(endedAt.getTime() - startedAt.getTime())}, da ${since} a ${formatHomeTime(endedAt)}.`;
     if (kind === 'POWER') {
       const long = endedAt.getTime() - startedAt.getTime() >= HOME_FRIDGE_SAFE_HOURS * 3_600_000;
-      return render(
+      return renderHomeEmail(
         `${homeName}: la corrente è tornata`,
         '#10b981',
         [lasted, ...(long ? [`Il frigorifero è rimasto spento più di ${HOME_FRIDGE_SAFE_HOURS} ore: controlla gli alimenti prima di consumarli.`] : [])],
@@ -77,11 +77,11 @@ export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
         : power === 'ON'
           ? 'La corrente c’è.'
           : 'Sto verificando se c’è corrente: se manca, arriva un altro avviso tra pochi minuti.';
-    return render(`${homeName}: internet è tornato`, '#10b981', [lasted.replace('mancata', 'mancato'), powerNow], link);
+    return renderHomeEmail(`${homeName}: internet è tornato`, '#10b981', [lasted.replace('mancata', 'mancato'), powerNow], link);
   }
 
   if (kind === 'POWER') {
-    return render(
+    return renderHomeEmail(
       `${homeName}: manca la corrente`,
       '#ef4444',
       [
@@ -92,7 +92,7 @@ export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
       link
     );
   }
-  return render(
+  return renderHomeEmail(
     `${homeName}: internet non risponde`,
     '#f59e0b',
     [
@@ -106,7 +106,7 @@ export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
 }
 
 export function buildHomeTestEmail(homeName: string, link: string | null): HomeEmail {
-  return render(
+  return renderHomeEmail(
     `${homeName}: email di prova`,
     '#0ea5e9',
     ['Gli avvisi funzionano. Se in casa manca la corrente o cade internet, il messaggio arriva a questo indirizzo.'],
