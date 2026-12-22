@@ -24,3 +24,4 @@ export * from './tricount-receipt';
 export * from './shared-calendar';
 export * from './shared-space';
 export * from './home-monitor';
+export * from './daikin';
