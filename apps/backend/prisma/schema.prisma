@@ -1468,13 +1468,20 @@ model HomeMonitorContact {
   // At least one of the two: email gets the alerts, phone is a call button on the page
   email          String?
   phone          String?
-  notifyPower    Boolean  @default(true)
-  notifyInternet Boolean  @default(false)
-  createdAt      DateTime @default(now())
+  notifyPower    Boolean   @default(true)
+  notifyInternet Boolean   @default(false)
+  // Can open the owner's Casa page when signed in with Google using this email (read-only)
+  pageAccess     Boolean   @default(false)
+  // With pageAccess: may also switch the air conditioners on/off and change mode/temperature
+  canControlAc   Boolean   @default(false)
+  // Last invitation email sent for the page
+  invitedAt      DateTime?
+  createdAt      DateTime  @default(now())
 
   monitor HomeMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
 
   @@index([monitorId])
+  @@index([email])
   @@map("home_monitor_contacts")
 }
 

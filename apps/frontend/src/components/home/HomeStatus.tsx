@@ -39,7 +39,9 @@ function headline(home: HomeMonitorDTO): { tone: Tone; title: string; text: stri
     title: home.isSetUp ? 'Sto verificando' : 'In attesa delle prese',
     text: home.isSetUp
       ? 'Ricevo di nuovo i segnali: tra pochi minuti saprò se c’è corrente.'
-      : 'Collega le due prese Shelly qui sotto: appena mandano il primo segnale vedrai lo stato di casa.',
+      : home.role === 'GUEST'
+        ? 'Le prese non sono ancora collegate: appena mandano il primo segnale vedrai lo stato di casa.'
+        : 'Collega le due prese Shelly qui sotto: appena mandano il primo segnale vedrai lo stato di casa.',
   };
 }
 
@@ -95,7 +97,8 @@ export function HomeStatus({ home }: { home: HomeMonitorDTO }) {
       </div>
 
       {home.alertsPaused && (
-        <Hint icon={BellOff}>Gli avvisi sono in pausa: se cade qualcosa non arriva nessuna email. Li riattivi in Avvisi.</Hint>
+        <Hint icon={BellOff}>Gli avvisi sono in pausa: se cade qualcosa non arriva nessuna email.
+          {home.role === 'OWNER' && ' Li riattivi in Avvisi.'}</Hint>
       )}
       {upsSilent && (
         <Hint icon={Plug}>

@@ -1,12 +1,20 @@
 import { useState } from 'react';
-import { Loader2, Pencil, Phone, Plus, Send, Trash2, UserPlus } from 'lucide-react';
-import { HOME_MAX_CONTACTS, HOME_OFFLINE_AFTER_CHOICES, type HomeContactDTO, type HomeMonitorDTO } from '@budget/shared';
+import { Eye, Loader2, Pencil, Phone, Plus, Send, Trash2, UserPlus } from 'lucide-react';
+import {
+  HOME_MAX_CONTACTS,
+  HOME_OFFLINE_AFTER_CHOICES,
+  type HomeContactDTO,
+  type HomeInviteResultDTO,
+  type HomeMonitorDTO,
+} from '@budget/shared';
 import {
   useRemoveHomeContact,
+  useResendHomeInvite,
   useSaveHomeContact,
   useSendHomeTestEmail,
   useUpdateHomeMonitor,
 } from '../../hooks/useHomeMonitorQueries';
+import { InviteNotice } from '../InviteNotice';
 import { cn } from '../../lib/utils';
 import { Sheet } from '../kitchen/Sheet';
 
@@ -43,10 +51,11 @@ export function Toggle({
   );
 }
 
-export function AlertSettings({ home }: { home: HomeMonitorDTO }) {
+export function AlertSettings({ home, hasAirConditioners }: { home: HomeMonitorDTO; hasAirConditioners: boolean }) {
   const update = useUpdateHomeMonitor();
   const test = useSendHomeTestEmail();
   const [editing, setEditing] = useState<HomeContactDTO | 'new' | null>(null);
+  const [invite, setInvite] = useState<HomeInviteResultDTO | null>(null);
 
   return (
     <section className="card space-y-4" aria-labelledby="alert-settings">
@@ -88,8 +97,16 @@ export function AlertSettings({ home }: { home: HomeMonitorDTO }) {
       </div>
 
       <div className="border-t border-slate-100 pt-3">
-        <p className="text-sm font-medium text-slate-800">Chi può andare a casa</p>
-        <p className="text-xs text-slate-500">Riceve gli avvisi per email. Se metti il telefono, lo chiami da qui con un tocco.</p>
+        <p className="text-sm font-medium text-slate-800">Persone e accesso</p>
+        <p className="text-xs text-slate-500">
+          Riceve gli avvisi per email. Se metti il telefono, lo chiami da qui con un tocco. Con la sua email Google può anche
+          vedere questa pagina.
+        </p>
+        {invite && (
+          <div className="mt-2">
+            <InviteNotice invite={invite} onClose={() => setInvite(null)} />
+          </div>
+        )}
         {home.contacts.length > 0 && (
           <ul className="mt-2 space-y-2">
             {home.contacts.map((c) => (
@@ -97,6 +114,14 @@ export function AlertSettings({ home }: { home: HomeMonitorDTO }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-slate-900">{c.name}</p>
                   <p className="truncate text-xs text-slate-500">{[c.phone, c.email].filter(Boolean).join(' · ')}</p>
+                  {c.pageAccess && (
+                    <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-sky-700">
+                      <Eye className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {c.canControlAc && hasAirConditioners ? 'Vede la pagina, usa il clima' : 'Vede la pagina'}
+                      </span>
+                    </p>
+                  )}
                 </div>
                 {c.phone && (
                   <a
@@ -161,6 +186,8 @@ export function AlertSettings({ home }: { home: HomeMonitorDTO }) {
         <ContactSheet
           contact={editing === 'new' ? undefined : editing}
           emailConfigured={home.emailConfigured}
+          hasAirConditioners={hasAirConditioners}
+          onInvite={setInvite}
           onClose={() => setEditing(null)}
         />
       )}
@@ -181,10 +208,14 @@ function TestResult({ test }: { test: ReturnType<typeof useSendHomeTestEmail> })
 function ContactSheet({
   contact,
   emailConfigured,
+  hasAirConditioners,
+  onInvite,
   onClose,
 }: {
   contact?: HomeContactDTO;
   emailConfigured: boolean;
+  hasAirConditioners: boolean;
+  onInvite: (invite: HomeInviteResultDTO) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(contact?.name ?? '');
@@ -192,19 +223,23 @@ function ContactSheet({
   const [email, setEmail] = useState(contact?.email ?? '');
   const [notifyPower, setNotifyPower] = useState(contact?.notifyPower ?? true);
   const [notifyInternet, setNotifyInternet] = useState(contact?.notifyInternet ?? false);
+  const [pageAccess, setPageAccess] = useState(contact?.pageAccess ?? false);
+  const [canControlAc, setCanControlAc] = useState(contact?.canControlAc ?? false);
   const save = useSaveHomeContact();
   const remove = useRemoveHomeContact();
+  const resend = useResendHomeInvite();
   const test = useSendHomeTestEmail();
   const phoneOk = !phone.trim() || /^\+?[\d\s().-]{5,25}$/.test(phone.trim());
   const canSave = Boolean(name.trim() && (phone.trim() || email.trim()) && phoneOk) && !save.isPending;
-  const error = save.error ?? remove.error;
+  const error = save.error ?? remove.error ?? resend.error;
+  const hasEmail = Boolean(email.trim());
 
   return (
     <Sheet
       isOpen
       onClose={onClose}
       title={contact ? contact.name : 'Aggiungi una persona'}
-      subtitle="Chi può andare a casa a controllare"
+      subtitle="Avvisi, telefono e accesso alla pagina"
       icon={<UserPlus className="w-5 h-5" />}
       footer={
         <div className="flex items-center justify-between gap-2">
@@ -237,9 +272,22 @@ function ContactSheet({
           save.mutate(
             {
               id: contact?.id,
-              data: { name: name.trim(), phone: phone.trim() || null, email: email.trim() || null, notifyPower, notifyInternet },
+              data: {
+                name: name.trim(),
+                phone: phone.trim() || null,
+                email: email.trim() || null,
+                notifyPower,
+                notifyInternet,
+                pageAccess: hasEmail && pageAccess,
+                canControlAc: hasEmail && pageAccess && canControlAc,
+              },
             },
-            { onSuccess: onClose }
+            {
+              onSuccess: (saved) => {
+                if (saved.invite) onInvite(saved.invite);
+                onClose();
+              },
+            }
           );
         }}
       >
@@ -289,6 +337,48 @@ function ContactSheet({
             <TestResult test={test} />
           </div>
         )}
+        <div className="border-t border-slate-100 pt-2">
+          <Toggle
+            label="Può vedere questa pagina"
+            hint={
+              hasEmail
+                ? 'Entra con “Accedi con Google” usando questa email. Vede stato, storico e condizionatori, non le impostazioni.'
+                : 'Serve l’email del suo account Google.'
+            }
+            checked={hasEmail && pageAccess}
+            disabled={!hasEmail}
+            onChange={setPageAccess}
+          />
+          {hasEmail && pageAccess && hasAirConditioners && (
+            <Toggle
+              label="Può comandare i condizionatori"
+              hint="Accendere, spegnere, cambiare modalità e temperatura."
+              checked={canControlAc}
+              onChange={setCanControlAc}
+            />
+          )}
+          {contact?.pageAccess && contact.email === email.trim() && pageAccess ? (
+            <button
+              type="button"
+              onClick={() =>
+                resend.mutate(contact.id, {
+                  onSuccess: (result) => {
+                    onInvite(result);
+                    onClose();
+                  },
+                })
+              }
+              disabled={resend.isPending}
+              className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-blue-600 hover:underline disabled:opacity-50"
+            >
+              {resend.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              Manda di nuovo l’invito
+            </button>
+          ) : (
+            hasEmail &&
+            pageAccess && <p className="text-xs text-slate-500">Quando salvi gli mando un’email con il link alla pagina.</p>
+          )}
+        </div>
         {error && <p className="text-sm text-red-600">{error.message}</p>}
       </form>
     </Sheet>

@@ -355,6 +355,8 @@ class DaikinService {
       ? new Date(tried.getTime() + DAIKIN_MANUAL_REFRESH_MINUTES * MINUTE)
       : null;
     return {
+      role: 'OWNER',
+      canControl: true,
       configured: daikinCredentials() !== null,
       redirectUri: daikinRedirectUri(apiBase),
       connected: account !== null,

@@ -50,6 +50,7 @@ function App() {
         <Route path="condivisi/:spaceId" element={<SharedSpaces />} />
         <Route path="condivisi/:spaceId/:nodeId" element={<SharedSpaces />} />
         <Route path="casa" element={<HomeMonitor />} />
+        <Route path="casa/:homeId" element={<HomeMonitor />} />
         {/* The page used to be the activity list; old links and bookmarks land on its replacement */}
         <Route path="activities" element={<Navigate to="/spesa" replace />} />
         <Route path="settings" element={<Settings />} />

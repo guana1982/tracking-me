@@ -1,18 +1,39 @@
-import type { FastifyPluginAsync } from 'fastify';
-import { updateDaikinSettingsSchema, updateDaikinUnitSchema } from '@budget/shared';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { AppError } from '../lib/error-handler.js';
+import { homeViewQuerySchema, updateDaikinSettingsSchema, updateDaikinUnitSchema } from '@budget/shared';
 import { daikinReturnUrl, daikinService } from '../services/daikin.service.js';
+import { homeMonitorService } from '../services/home-monitor.service.js';
 import { apiBaseUrl } from './shared-calendar.routes.js';
 
 const tags = ['Daikin'];
 type UnitParams = { Params: { unitId: string } };
 
+/**
+ * ?home=<id> of a house shared with the viewer reaches its owner's units:
+ * reading for every guest, commands only for the ones the owner allowed
+ */
+async function ownerFor(request: FastifyRequest, command: boolean) {
+  const { home } = homeViewQuerySchema.parse(request.query);
+  const access = await homeMonitorService.resolveAccess(request.authUser!, home);
+  if (command && access.guest && !access.guest.canControlAc) {
+    throw new AppError('Puoi solo vedere i condizionatori di questa casa', 403, 'FORBIDDEN');
+  }
+  return access;
+}
+
 export const daikinRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/', {
     schema: { tags, summary: 'Air conditioners as last read from Daikin, with the API budget' },
-    handler: async (request) => ({
-      success: true,
-      data: await daikinService.get(request.authUser!.id, apiBaseUrl(request)),
-    }),
+    handler: async (request) => {
+      const { ownerUserId, guest } = await ownerFor(request, false);
+      const state = await daikinService.get(ownerUserId, apiBaseUrl(request));
+      if (!guest) return { success: true, data: state };
+      // A guest needs the units, not the owner's setup and budget details
+      return {
+        success: true,
+        data: { ...state, role: 'GUEST' as const, canControl: guest.canControlAc, redirectUri: '', leftOnAlertHours: null },
+      };
+    },
   });
 
   fastify.post('/connect', {
@@ -26,7 +47,7 @@ export const daikinRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post('/refresh', {
     schema: { tags, summary: 'Read the units now (one API call)' },
     handler: async (request) => {
-      await daikinService.refreshNow(request.authUser!.id);
+      await daikinService.refreshNow((await ownerFor(request, true)).ownerUserId);
       return { success: true };
     },
   });
@@ -35,7 +56,8 @@ export const daikinRoutes: FastifyPluginAsync = async (fastify) => {
     schema: { tags, summary: 'Switch a unit on or off, change mode or temperature (one call per change)' },
     handler: async (request) => {
       const change = updateDaikinUnitSchema.parse(request.body);
-      await daikinService.updateUnit(request.authUser!.id, request.params.unitId, change);
+      const { ownerUserId } = await ownerFor(request, true);
+      await daikinService.updateUnit(ownerUserId, request.params.unitId, change);
       return { success: true };
     },
   });

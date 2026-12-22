@@ -64,6 +64,10 @@ export interface DaikinUnitDTO {
 }
 
 export interface DaikinStateDTO {
+  /** OWNER, or GUEST looking at a house shared with them */
+  role: 'OWNER' | 'GUEST';
+  /** May switch units and refresh (a guest only when the owner allowed it) */
+  canControl: boolean;
   /** The server has DAIKIN_CLIENT_ID and DAIKIN_CLIENT_SECRET */
   configured: boolean;
   /** Address to register as redirect URI in the Daikin developer portal */

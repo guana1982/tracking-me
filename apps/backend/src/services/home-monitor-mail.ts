@@ -29,7 +29,7 @@ export interface HomeAlertInput {
   /** null for the "it's down" email */
   endedAt: Date | null;
   power: HomePowerState;
-  /** Only for the owner: contacts have no account */
+  /** For the owner and for contacts who can open the page */
   link: string | null;
 }
 
@@ -111,5 +111,27 @@ export function buildHomeTestEmail(homeName: string, link: string | null): HomeE
     '#0ea5e9',
     ['Gli avvisi funzionano. Se in casa manca la corrente o cade internet, il messaggio arriva a questo indirizzo.'],
     link
+  );
+}
+
+export interface HomeInviteInput {
+  inviterName: string;
+  inviteeName: string;
+  inviteeEmail: string;
+  homeName: string;
+  canControlAc: boolean;
+  link: string;
+}
+
+export function buildHomeInviteEmail(input: HomeInviteInput): HomeEmail {
+  return renderHomeEmail(
+    `${input.inviterName} ti ha dato accesso a "${input.homeName}"`,
+    '#0ea5e9',
+    [
+      `Ciao ${input.inviteeName},`,
+      `${input.inviterName} ti ha dato accesso alla pagina Casa su Tracking Me: vedi se in casa c’è corrente e internet, lo storico delle interruzioni${input.canControlAc ? ' e i condizionatori, che puoi anche accendere e spegnere' : ' e lo stato dei condizionatori'}.`,
+      `Entra con "Accedi con Google" usando questo account: ${input.inviteeEmail}.`,
+    ],
+    input.link
   );
 }
