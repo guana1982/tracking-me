@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp, ChevronRight, Folder, FolderOpen, Home, MoreHorizontal, Pencil } from 'lucide-react';
+import { ArrowUp, ChevronRight, Download, Folder, FolderOpen, Home, MoreHorizontal, Pencil } from 'lucide-react';
 import type { SharedSpaceNodeDTO } from '@budget/shared';
 import { sharedSpaceAncestors } from '@budget/shared';
 import { childrenOf, NODE_ICON_COLORS, nodeIcon } from './SpaceTree';
@@ -35,6 +35,7 @@ export function PathTrail({
   current,
   onOpen,
   onEdit,
+  onDownload,
   className,
 }: {
   spaceName: string;
@@ -43,6 +44,8 @@ export function PathTrail({
   current: SharedSpaceNodeDTO | null;
   onOpen: (nodeId: string | null) => void;
   onEdit?: () => void;
+  /** The open level: a folder (or the space) as .zip, a note or list as itself */
+  onDownload: () => void;
   className?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -140,6 +143,14 @@ export function PathTrail({
                         <span className="block text-[11px] leading-tight text-slate-500">{countLabel(nodes, level.id)}</span>
                       )}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDownload}
+                    className="rounded-lg p-2 text-slate-400 hover:bg-white hover:text-slate-700"
+                    aria-label={`Scarica ${level.name}`}
+                  >
+                    <Download className="w-4 h-4" />
                   </button>
                   {onEdit && level.node && (
                     <button

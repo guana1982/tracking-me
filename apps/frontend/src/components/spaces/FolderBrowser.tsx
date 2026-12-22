@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { format, formatDistanceToNow, isToday, isYesterday } from 'date-fns';
 import { it } from 'date-fns/locale';
-import { Clock, Folder, FolderOpen, FolderPlus, MoreHorizontal, Search, Upload, X } from 'lucide-react';
+import { Clock, Download, Folder, FolderOpen, FolderPlus, MoreHorizontal, Search, Upload, X } from 'lucide-react';
 import type { SharedSpaceNodeDTO, SharedSpaceNodeType } from '@budget/shared';
 import { formatSharedSpaceBytes, sharedSpaceAncestors } from '@budget/shared';
 import { childrenOf, NODE_ICON_COLORS, NODE_ICONS, nodeIcon, sortNodes } from './SpaceTree';
@@ -67,6 +67,8 @@ interface FolderBrowserProps {
   onFilter: (filter: BrowserFilter) => void;
   onOpen: (nodeId: string) => void;
   onEdit: (node: SharedSpaceNodeDTO) => void;
+  /** A file as itself, a folder as a .zip */
+  onDownload: (node: SharedSpaceNodeDTO) => void;
   onCreate: (type: SharedSpaceNodeType) => void;
   dnd: NodeDnd;
 }
@@ -76,7 +78,7 @@ interface FolderBrowserProps {
  * sub-folders as big cards, then everything else in a table with who added
  * it, when, and how big. "Recenti" and a search look through the whole space.
  */
-export function FolderBrowser({ nodes, folderId, spaceName, filter, onFilter, onOpen, onEdit, onCreate, dnd }: FolderBrowserProps) {
+export function FolderBrowser({ nodes, folderId, spaceName, filter, onFilter, onOpen, onEdit, onDownload, onCreate, dnd }: FolderBrowserProps) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
   const searching = query.trim().length > 0;
@@ -191,18 +193,29 @@ export function FolderBrowser({ nodes, folderId, spaceName, filter, onFilter, on
                         <Folder className="w-5 h-5 text-amber-500" />
                       )}
                     </span>
-                    <span className="mt-2 sm:mt-3 block truncate pr-6 text-sm font-semibold text-slate-900">{folder.name}</span>
+                    <span className="mt-2 sm:mt-3 block truncate pr-14 text-sm font-semibold text-slate-900">{folder.name}</span>
                     <span className="block text-xs text-slate-500">{folderCount(nodes, folder.id)}</span>
+                  </button>
+<div className="absolute right-2 top-2 flex">
+                  <button
+                    type="button"
+                    onClick={() => onDownload(folder)}
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    aria-label={`Scarica ${folder.name}`}
+                    title="Scarica"
+                  >
+                    <Download className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onEdit(folder)}
-                    className="absolute right-2 top-2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     aria-label={`Rinomina, sposta o elimina ${folder.name}`}
                     title="Rinomina, sposta o elimina"
                   >
                     <MoreHorizontal className="w-4 h-4" />
                   </button>
+                  </div>
                 </div>
               ))}
               <button
@@ -236,7 +249,7 @@ export function FolderBrowser({ nodes, folderId, spaceName, filter, onFilter, on
               </p>
             ) : (
               <>
-                <div className="hidden grid-cols-[minmax(0,1fr)_9rem_7rem_6.5rem_2.25rem] gap-3 px-3 pb-1.5 text-xs font-medium text-slate-400 md:grid">
+                <div className="hidden grid-cols-[minmax(0,1fr)_9rem_7rem_6.5rem_4.5rem] gap-3 px-3 pb-1.5 text-xs font-medium text-slate-400 md:grid">
                   <span>Nome</span>
                   <span>Aggiunto da</span>
                   <span>Modificato</span>
@@ -251,6 +264,7 @@ export function FolderBrowser({ nodes, folderId, spaceName, filter, onFilter, on
                       where={acrossSpace ? locationOf(nodes, node, spaceName) : null}
                       onOpen={onOpen}
                       onEdit={onEdit}
+                      onDownload={onDownload}
                       dnd={dnd}
                     />
                   ))}
@@ -269,6 +283,7 @@ function Row({
   where,
   onOpen,
   onEdit,
+  onDownload,
   dnd,
 }: {
   node: SharedSpaceNodeDTO;
@@ -276,6 +291,7 @@ function Row({
   where: string | null;
   onOpen: (nodeId: string) => void;
   onEdit: (node: SharedSpaceNodeDTO) => void;
+  onDownload: (node: SharedSpaceNodeDTO) => void;
   dnd: NodeDnd;
 }) {
   const Icon = nodeIcon(node);
@@ -321,9 +337,18 @@ function Row({
         <span className="hidden truncate text-sm tabular-nums text-slate-600 md:block">{size}</span>
       </button>
       <button
+                    type="button"
+                    onClick={() => onDownload(node)}
+                    className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    aria-label={`Scarica ${node.name}`}
+                    title="Scarica"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+      <button
         type="button"
         onClick={() => onEdit(node)}
-        className="mx-1 shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        className="mr-1 shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
         aria-label={`Rinomina, sposta o elimina ${node.name}`}
         title="Rinomina, sposta o elimina"
       >

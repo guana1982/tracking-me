@@ -43,6 +43,7 @@ import {
   useUploadSharedSpaceFile,
 } from '../hooks/useSharedSpaceQueries';
 import { prepareSpaceFile } from '../lib/spaceFileUpload';
+import { type DownloadStatus, useSpaceDownload } from '../lib/spaceDownload';
 import { InviteNotice } from '../components/InviteNotice';
 import { Sheet } from '../components/kitchen/Sheet';
 import { childrenOf, NODE_ICON_COLORS, NODE_ICONS, nodeIcon, SpaceTree } from '../components/spaces/SpaceTree';
@@ -257,6 +258,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
       { onSuccess: () => setMoved(isUndo ? null : { node, from: node.parentId, to }) }
     );
   const dnd = useNodeDnd(space?.nodes ?? [], (node, to) => moveNode(node, to));
+  const spaceDownload = useSpaceDownload(spaceId, space?.name ?? 'Spazio', space?.nodes ?? []);
 
   // The "moved" notice goes away on its own
   useEffect(() => {
@@ -345,6 +347,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
         }}
       />
       {upload && <UploadNotice upload={upload} onClose={() => setUpload(null)} />}
+      {spaceDownload.status && <DownloadNotice status={spaceDownload.status} onClose={spaceDownload.dismiss} />}
       {moved && (
         <div className="flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm text-violet-900" role="status">
           <p className="min-w-0 flex-1 truncate">
@@ -374,7 +377,14 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
       <div className={cn(showTree && 'md:grid md:grid-cols-[240px_minmax(0,1fr)] md:gap-4 lg:grid-cols-[280px_minmax(0,1fr)]')}>
         <aside className={cn('hidden', showTree && 'md:block')}>
           <div className="card p-2 sticky top-4 max-h-[calc(100vh-10rem)] overflow-y-auto">
-            <SpaceTree spaceName={space.name} nodes={space.nodes} selectedId={current?.id ?? null} onSelect={open} dnd={dnd} />
+            <SpaceTree
+              spaceName={space.name}
+              nodes={space.nodes}
+              selectedId={current?.id ?? null}
+              onSelect={open}
+              onDownload={(node) => void spaceDownload.download(node)}
+              dnd={dnd}
+            />
             <StorageMeter used={space.storageUsedBytes} max={space.storageMaxBytes} />
           </div>
         </aside>
@@ -407,6 +417,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
               else open(id);
             }}
             onEdit={trailNode ? () => setEditing(trailNode) : undefined}
+            onDownload={() => void spaceDownload.download(trailNode)}
           />
           <Breadcrumb
             className="hidden md:flex"
@@ -436,6 +447,7 @@ function SpaceView({ spaceId, nodeId }: { spaceId: string; nodeId: string | null
               onFilter={setFilter}
               onOpen={open}
               onEdit={setEditing}
+              onDownload={(node) => void spaceDownload.download(node)}
               onCreate={onCreate}
               dnd={dnd}
             />
@@ -948,5 +960,35 @@ function PeopleSheet({ space, isOpen, onClose }: { space: SharedSpaceDTO; isOpen
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/** While a folder is being zipped, or when a download failed */
+function DownloadNotice({ status, onClose }: { status: DownloadStatus; onClose: () => void }) {
+  if (status.error) {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700" role="alert">
+        <p className="min-w-0 flex-1">{status.error}</p>
+        <button type="button" onClick={onClose} className="rounded p-1 hover:bg-red-100" aria-label="Chiudi">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700" role="status">
+      <Loader2 className="w-4 h-4 shrink-0 animate-spin text-slate-400" />
+      <p className="min-w-0 flex-1 truncate">
+        {status.total > 1 ? (
+          <>
+            Preparo <strong>{status.name}.zip</strong> · {status.done} di {status.total}
+          </>
+        ) : (
+          <>
+            Scarico <strong>{status.name}</strong>
+          </>
+        )}
+      </p>
+    </div>
   );
 }
