@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, File, FileImage, FileSpreadsheet, FileText, Folder, FolderOpen, ListChecks } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, File, FileImage, FileSpreadsheet, FileText, Folder, FolderOpen, ListChecks } from 'lucide-react';
 import type { SharedSpaceNodeDTO, SharedSpaceNodeType } from '@budget/shared';
 import { sharedSpaceAncestors } from '@budget/shared';
 import { cn } from '../../lib/utils';
@@ -48,12 +48,15 @@ export function SpaceTree({
   nodes,
   selectedId,
   onSelect,
+  onDownload,
   dnd,
 }: {
   spaceName: string;
   nodes: SharedSpaceNodeDTO[];
   selectedId: string | null;
   onSelect: (nodeId: string | null) => void;
+  /** null downloads the whole space */
+  onDownload: (node: SharedSpaceNodeDTO | null) => void;
   dnd: NodeDnd;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -100,7 +103,7 @@ export function SpaceTree({
             {...(node.type === 'FOLDER' ? dnd.dropProps(node.id) : {})}
             title="Trascina per spostare"
             className={cn(
-              'flex items-center rounded-lg pr-2 text-sm',
+              'group flex items-center rounded-lg pr-1 text-sm',
               node.id === selectedId ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100',
               dnd.draggingId === node.id && 'opacity-40',
               dnd.isOver(node.id) && 'bg-violet-100 ring-2 ring-violet-400 text-slate-900'
@@ -137,6 +140,7 @@ export function SpaceTree({
                 </span>
               )}
             </button>
+            <DownloadButton name={node.name} selected={node.id === selectedId} onClick={() => onDownload(node)} />
           </div>
           {node.type === 'FOLDER' && expanded.has(node.id) && hasChildren && <ul>{renderLevel(node.id, depth + 1)}</ul>}
         </li>
@@ -145,12 +149,13 @@ export function SpaceTree({
 
   return (
     <nav aria-label="Cartelle" className="text-sm">
+      <div className="group relative mb-1">
       <button
         type="button"
         onClick={() => onSelect(null)}
         {...dnd.dropProps(null)}
         className={cn(
-          'mb-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left font-semibold',
+          'flex w-full items-center gap-2 rounded-lg py-1.5 pl-2 pr-8 text-left font-semibold',
           selectedId === null ? 'bg-slate-900 text-white' : 'text-slate-900 hover:bg-slate-100',
           dnd.isOver(null) && 'bg-violet-100 ring-2 ring-violet-400 text-slate-900'
         )}
@@ -158,11 +163,33 @@ export function SpaceTree({
         <FolderOpen className={cn('w-4 h-4', selectedId === null ? 'text-white' : 'text-amber-500')} />
         <span className="truncate">{spaceName}</span>
       </button>
+        <span className="absolute right-1 top-1/2 -translate-y-1/2">
+          <DownloadButton name={spaceName} selected={selectedId === null} onClick={() => onDownload(null)} />
+        </span>
+      </div>
       {nodes.length === 0 ? (
         <p className="px-2 py-2 text-xs text-slate-400">Ancora vuoto</p>
       ) : (
         <ul>{renderLevel(null, 0)}</ul>
       )}
     </nav>
+  );
+}
+
+/** Shown on hover (always on touch screens), so the tree stays quiet */
+function DownloadButton({ name, selected, onClick }: { name: string; selected: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'shrink-0 rounded p-1 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+        selected ? 'text-white/70 hover:text-white' : 'text-slate-400 hover:bg-white hover:text-slate-700'
+      )}
+      aria-label={`Scarica ${name}`}
+      title="Scarica"
+    >
+      <Download className="w-3.5 h-3.5" />
+    </button>
   );
 }
