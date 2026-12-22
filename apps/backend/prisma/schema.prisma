@@ -59,6 +59,7 @@ model User {
   sharedCalendarsOwned   SharedCalendar[]
   sharedCalendarMemberships SharedCalendarMember[]
   sharedSpacesOwned      SharedSpace[]
+  homeMonitor            HomeMonitor?
   sharedSpaceMemberships SharedSpaceMember[]
 
   @@index([googleId])
@@ -1407,4 +1408,93 @@ model SharedSpaceFile {
 
   @@index([spaceId])
   @@map("shared_space_files")
+}
+
+/// Power and internet at home, from two Shelly plugs that ping the backend.
+/// One per user. power/internet are the last derived states, kept so a
+/// change can be detected and alerted once.
+model HomeMonitor {
+  id                  String    @id @default(cuid())
+  userId              String    @unique
+  name                String    @default("Casa")
+  // A plug counts as silent after this many minutes without a ping
+  offlineAfterMinutes Int       @default(3)
+  // Keeps tracking but sends no email (e.g. while switching the power off on purpose)
+  alertsPaused        Boolean   @default(false)
+  // The owner's own emails
+  notifyPower         Boolean   @default(true)
+  notifyInternet      Boolean   @default(true)
+  // ON | OFF | UNKNOWN and ONLINE | OFFLINE | UNKNOWN
+  power               String    @default("UNKNOWN")
+  internet            String    @default("UNKNOWN")
+  powerSince          DateTime?
+  internetSince       DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  devices  HomeMonitorDevice[]
+  contacts HomeMonitorContact[]
+  outages  HomeOutage[]
+
+  @@map("home_monitors")
+}
+
+model HomeMonitorDevice {
+  id          String    @id @default(cuid())
+  monitorId   String
+  // POWER (wall socket on the fridge's circuit) | INTERNET (on the UPS with the router)
+  role        String
+  // Secret in the ping URL the plug's script calls
+  token       String    @unique
+  firstSeenAt DateTime?
+  lastSeenAt  DateTime?
+  // Start of the current unbroken run of pings
+  aliveSince  DateTime?
+  createdAt   DateTime  @default(now())
+
+  monitor HomeMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@unique([monitorId, role])
+  @@map("home_monitor_devices")
+}
+
+/// Someone else who gets the alerts, e.g. whoever holds the keys
+model HomeMonitorContact {
+  id             String   @id @default(cuid())
+  monitorId      String
+  name           String
+  // At least one of the two: email gets the alerts, phone is a call button on the page
+  email          String?
+  phone          String?
+  notifyPower    Boolean  @default(true)
+  notifyInternet Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  monitor HomeMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@index([monitorId])
+  @@map("home_monitor_contacts")
+}
+
+model HomeOutage {
+  id             String    @id @default(cuid())
+  monitorId      String
+  // POWER | INTERNET
+  kind           String
+  // Last ping before the silence
+  startedAt      DateTime
+  // First ping after it; null while still going on
+  endedAt        DateTime?
+  alertSentAt    DateTime?
+  // "It's back" email, only when the first one went out
+  recoverySentAt DateTime?
+  note           String?
+  createdAt      DateTime  @default(now())
+
+  monitor HomeMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@index([monitorId, startedAt])
+  @@index([monitorId, endedAt])
+  @@map("home_outages")
 }

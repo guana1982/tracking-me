@@ -32,6 +32,8 @@ import { tricountRoutes } from './routes/tricount.routes.js';
 import { tricountReceiptRoutes } from './routes/tricount-receipt.routes.js';
 import { sharedCalendarFeedRoutes, sharedCalendarRoutes } from './routes/shared-calendar.routes.js';
 import { sharedSpaceRoutes } from './routes/shared-space.routes.js';
+import { homeMonitorPingRoutes, homeMonitorRoutes } from './routes/home-monitor.routes.js';
+import { homeMonitorService } from './services/home-monitor.service.js';
 import { errorHandler } from './lib/error-handler.js';
 import authPlugin from './auth/auth.plugin.js';
 import { authRoutes } from './auth/auth.routes.js';
@@ -126,6 +128,7 @@ await fastify.register(swagger, {
       },
       { name: 'Food Dashboard', description: 'Food diary trends, correlations and CSV export' },
       { name: 'Activities', description: 'Daily tasks, weekly planning and deadlines' },
+      { name: 'Home monitor', description: 'Power and internet at home, outages and alerts' },
       { name: 'Kitchen', description: 'Weekly shopping list, pantry, family dishes and menu' },
     ],
   },
@@ -197,12 +200,16 @@ await fastify.register(tricountRoutes, { prefix: '/api/tricount' });
 await fastify.register(tricountReceiptRoutes, { prefix: '/api/tricount' });
 await fastify.register(sharedCalendarRoutes, { prefix: '/api/shared-calendars' });
 await fastify.register(sharedSpaceRoutes, { prefix: '/api/shared-spaces' });
+await fastify.register(homeMonitorRoutes, { prefix: '/api/home-monitor' });
+// Pings from the plugs at home (secret token in the path, outside /api so no login)
+await fastify.register(homeMonitorPingRoutes, { prefix: '/casa' });
 // Public iCal feeds (secret token in the path, outside /api so no login)
 await fastify.register(sharedCalendarFeedRoutes, { prefix: '/ical' });
 
 // Graceful shutdown
 const gracefulShutdown = async () => {
   console.log('Shutting down gracefully...');
+  homeMonitorService.stopChecker();
   await fastify.close();
   await prisma.$disconnect();
   process.exit(0);
@@ -216,6 +223,7 @@ const start = async () => {
   try {
     const port = Number(process.env.PORT) || 3001;
     await fastify.listen({ port, host: '0.0.0.0' });
+    homeMonitorService.startChecker();
     console.log(`\n🚀 Server running at http://localhost:${port}`);
     console.log(`📚 API Docs available at http://localhost:${port}/docs`);
   } catch (err) {

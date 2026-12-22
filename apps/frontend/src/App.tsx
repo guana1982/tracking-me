@@ -12,6 +12,7 @@ import { Kitchen } from './pages/Kitchen';
 import { Tricount } from './pages/Tricount';
 import { SharedCalendar } from './pages/SharedCalendar';
 import { SharedSpaces } from './pages/SharedSpaces';
+import { HomeMonitor } from './pages/HomeMonitor';
 import { HomeGate } from './pages/MobileHome';
 import { Login } from './pages/Login';
 import { AuthCallback } from './pages/AuthCallback';
@@ -48,6 +49,7 @@ function App() {
         <Route path="condivisi" element={<SharedSpaces />} />
         <Route path="condivisi/:spaceId" element={<SharedSpaces />} />
         <Route path="condivisi/:spaceId/:nodeId" element={<SharedSpaces />} />
+        <Route path="casa" element={<HomeMonitor />} />
         {/* The page used to be the activity list; old links and bookmarks land on its replacement */}
         <Route path="activities" element={<Navigate to="/spesa" replace />} />
         <Route path="settings" element={<Settings />} />
