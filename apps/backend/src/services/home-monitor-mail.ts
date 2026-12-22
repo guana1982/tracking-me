@@ -1,0 +1,115 @@
+import type { HomeOutageKind, HomePowerState } from '@budget/shared';
+import { HOME_FRIDGE_SAFE_HOURS } from '@budget/shared';
+import { escapeHtml } from './tricount-invite.js';
+
+export function formatHomeTime(date: Date): string {
+  return new Intl.DateTimeFormat('it-IT', {
+    timeZone: 'Europe/Rome',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+/** "45 min", "2 h 5 min", "1 g 3 h" */
+export function formatDuration(ms: number): string {
+  const total = Math.max(1, Math.round(ms / 60_000));
+  if (total < 60) return `${total} min`;
+  const hours = Math.floor(total / 60);
+  if (hours < 24) return total % 60 ? `${hours} h ${total % 60} min` : `${hours} h`;
+  return hours % 24 ? `${Math.floor(hours / 24)} g ${hours % 24} h` : `${Math.floor(hours / 24)} g`;
+}
+
+export interface HomeAlertInput {
+  homeName: string;
+  kind: HomeOutageKind;
+  startedAt: Date;
+  /** null for the "it's down" email */
+  endedAt: Date | null;
+  power: HomePowerState;
+  /** Only for the owner: contacts have no account */
+  link: string | null;
+}
+
+export interface HomeEmail {
+  subject: string;
+  text: string;
+  html: string;
+}
+
+function render(subject: string, accent: string, paragraphs: string[], link: string | null): HomeEmail {
+  const text = [...paragraphs, ...(link ? [`Apri la pagina Casa: ${link}`] : [])].join('\n\n');
+  const body = paragraphs.map((p) => `<p style="margin:0 0 12px;line-height:1.5">${escapeHtml(p)}</p>`).join('\n');
+  const button = link
+    ? `<p style="margin:20px 0 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#0f172a;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:12px;font-weight:600">Apri la pagina Casa</a></p>`
+    : '';
+  const html = `<!doctype html>
+<html lang="it"><body style="margin:0;padding:24px;background:#f8fafc;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
+  <div style="max-width:480px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-top:4px solid ${accent};border-radius:16px;padding:28px">
+<h1 style="margin:0 0 16px;font-size:20px">${escapeHtml(subject)}</h1>
+${body}
+${button}
+  </div>
+</body></html>`;
+  return { subject, text, html };
+}
+
+export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
+  const { homeName, kind, startedAt, endedAt, power, link } = input;
+  const since = formatHomeTime(startedAt);
+
+  if (endedAt) {
+    const lasted = `È mancata per circa ${formatDuration(endedAt.getTime() - startedAt.getTime())}, da ${since} a ${formatHomeTime(endedAt)}.`;
+    if (kind === 'POWER') {
+      const long = endedAt.getTime() - startedAt.getTime() >= HOME_FRIDGE_SAFE_HOURS * 3_600_000;
+      return render(
+        `${homeName}: la corrente è tornata`,
+        '#10b981',
+        [lasted, ...(long ? [`Il frigorifero è rimasto spento più di ${HOME_FRIDGE_SAFE_HOURS} ore: controlla gli alimenti prima di consumarli.`] : [])],
+        link
+      );
+    }
+    const powerNow =
+      power === 'OFF'
+        ? 'Attenzione: la corrente risulta ancora assente.'
+        : power === 'ON'
+          ? 'La corrente c’è.'
+          : 'Sto verificando se c’è corrente: se manca, arriva un altro avviso tra pochi minuti.';
+    return render(`${homeName}: internet è tornato`, '#10b981', [lasted.replace('mancata', 'mancato'), powerNow], link);
+  }
+
+  if (kind === 'POWER') {
+    return render(
+      `${homeName}: manca la corrente`,
+      '#ef4444',
+      [
+        `La corrente manca da ${since}.`,
+        'Potrebbe essere scattato il salvavita: serve qualcuno che entri in casa e lo riarmi.',
+        `Il frigorifero, se resta chiuso, tiene il freddo per circa ${HOME_FRIDGE_SAFE_HOURS} ore.`,
+      ],
+      link
+    );
+  }
+  return render(
+    `${homeName}: internet non risponde`,
+    '#f59e0b',
+    [
+      `Nessun segnale da casa da ${since}.`,
+      power === 'OFF'
+        ? 'La corrente mancava già: probabilmente si è scaricata la batteria del gruppo di continuità.'
+        : 'Finché la linea non torna non posso sapere se c’è corrente. Se dura a lungo, conviene far controllare il frigorifero.',
+    ],
+    link
+  );
+}
+
+export function buildHomeTestEmail(homeName: string, link: string | null): HomeEmail {
+  return render(
+    `${homeName}: email di prova`,
+    '#0ea5e9',
+    ['Gli avvisi funzionano. Se in casa manca la corrente o cade internet, il messaggio arriva a questo indirizzo.'],
+    link
+  );
+}

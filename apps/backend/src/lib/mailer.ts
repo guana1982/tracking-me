@@ -135,6 +135,12 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
   }
 }
 
+/** Whether a transport is set up, without sending anything */
+export function isMailConfigured(): boolean {
+  if (process.env.BREVO_API_KEY) return Boolean(process.env.MAIL_FROM);
+  return getSmtpTransporter() !== null;
+}
+
 /** Test hook: forget the cached transport so env changes are picked up */
 export function resetMailerForTests(): void {
   transporter = undefined;
