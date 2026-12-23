@@ -7,6 +7,7 @@ Questa guida spiega come deployare Budget Tracker su Railway.
 1. Account su [Railway](https://railway.app)
 2. Repository Git (GitHub, GitLab, o Bitbucket)
 
+test 
 
 ## Architettura
 
@@ -70,6 +71,9 @@ L'applicazione è composta da 3 servizi:
 | `DATABASE_URL` | Connection string PostgreSQL | Fornita da Railway |
 | `PORT` | Porta del server | Fornita automaticamente |
 | `NODE_ENV` | Ambiente | `production` |
+| `DAIKIN_CLIENT_ID` | Client ID dell'app creata sul [portale sviluppatori Daikin](https://developer.cloud.daikineurope.com) (condizionatori nella pagina Casa). Facoltativa | `abc123…` |
+| `DAIKIN_CLIENT_SECRET` | Client Secret della stessa app. Come Redirect URI sul portale registra `https://<backend>/daikin/callback` (la pagina Casa lo mostra già pronto) | `…` |
+| `SECRETS_KEY` | Chiave per cifrare nel database i token Daikin. Facoltativa: se manca usa `JWT_SECRET` (cambiarla obbliga a ricollegare Daikin) | stringa casuale lunga |
 
 ### Frontend
 | Variabile | Descrizione | Esempio |
