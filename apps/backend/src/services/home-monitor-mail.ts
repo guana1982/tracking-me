@@ -1,5 +1,5 @@
-import type { HomeOutageKind, HomePowerState } from '@budget/shared';
-import { HOME_FRIDGE_SAFE_HOURS } from '@budget/shared';
+import type { HomeEnergyDTO, HomeOutageKind, HomeOutageStatsDTO, HomePowerState } from '@budget/shared';
+import { HOME_FRIDGE_SAFE_HOURS, HOME_PLUG_NAMES } from '@budget/shared';
 import { escapeHtml } from './tricount-invite.js';
 
 export function formatHomeTime(date: Date): string {
@@ -29,6 +29,7 @@ export interface HomeAlertInput {
   /** null for the "it's down" email */
   endedAt: Date | null;
   power: HomePowerState;
+  hasUps: boolean;
   /** For the owner and for contacts who can open the page */
   link: string | null;
 }
@@ -57,7 +58,7 @@ ${button}
 }
 
 export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
-  const { homeName, kind, startedAt, endedAt, power, link } = input;
+  const { homeName, kind, startedAt, endedAt, power, hasUps, link } = input;
   const since = formatHomeTime(startedAt);
 
   if (endedAt) {
@@ -77,7 +78,14 @@ export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
         : power === 'ON'
           ? 'La corrente c’è.'
           : 'Sto verificando se c’è corrente: se manca, arriva un altro avviso tra pochi minuti.';
-    return renderHomeEmail(`${homeName}: internet è tornato`, '#10b981', [lasted.replace('mancata', 'mancato'), powerNow], link);
+    return hasUps
+      ? renderHomeEmail(`${homeName}: internet è tornato`, '#10b981', [lasted.replace('mancata', 'mancato'), powerNow], link)
+      : renderHomeEmail(
+          `${homeName}: la casa risponde di nuovo`,
+          '#10b981',
+          [lasted.replace('È mancata', 'Nessun segnale'), powerNow],
+          link
+        );
   }
 
   if (kind === 'POWER') {
@@ -92,14 +100,64 @@ export function buildHomeAlertEmail(input: HomeAlertInput): HomeEmail {
       link
     );
   }
+  if (!hasUps && power !== 'OFF') {
+    return renderHomeEmail(
+      `${homeName}: nessun segnale, forse manca la corrente`,
+      '#f59e0b',
+      [
+        `Nessun segnale da casa da ${since}.`,
+        'Può mancare la corrente, per esempio perché è scattato il salvavita, oppure solo internet: da qui non posso distinguerlo.',
+        `Conviene far controllare. Il frigorifero, se resta chiuso, tiene il freddo per circa ${HOME_FRIDGE_SAFE_HOURS} ore.`,
+      ],
+      link
+    );
+  }
   return renderHomeEmail(
     `${homeName}: internet non risponde`,
     '#f59e0b',
     [
       `Nessun segnale da casa da ${since}.`,
       power === 'OFF'
-        ? 'La corrente mancava già: probabilmente si è scaricata la batteria del gruppo di continuità.'
+        ? `La corrente mancava già${hasUps ? ': probabilmente si è scaricata la batteria del gruppo di continuità' : ''}.`
         : 'Finché la linea non torna non posso sapere se c’è corrente. Se dura a lungo, conviene far controllare il frigorifero.',
+    ],
+    link
+  );
+}
+
+const number = (value: number, digits: number) =>
+  value.toLocaleString('it-IT', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const euro = (value: number) => `${number(value, 2)} €`;
+
+export interface HomeMonthlyEmailInput {
+  homeName: string;
+  energy: HomeEnergyDTO;
+  outages: { power: HomeOutageStatsDTO; internet: HomeOutageStatsDTO };
+  link: string;
+}
+
+/** On the first of the month: what the plugs measured, and how often power or internet went */
+export function buildHomeMonthlyEmail({ homeName, energy, outages, link }: HomeMonthlyEmailInput): HomeEmail {
+  const month = new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(
+    new Date(`${energy.month}-01T00:00:00Z`)
+  );
+  const change = energy.totalKwh - energy.previousKwh;
+  const down = (label: string, stats: HomeOutageStatsDTO) =>
+    stats.count === 0
+      ? `${label}: nessuna interruzione.`
+      : `${label}: ${stats.count} ${stats.count === 1 ? 'interruzione' : 'interruzioni'}, ${formatDuration(stats.totalMinutes * 60_000)} in tutto.`;
+  return renderHomeEmail(
+    `${homeName}: i consumi di ${month}`,
+    '#0ea5e9',
+    [
+      `Le prese hanno misurato ${number(energy.totalKwh, 1)} kWh, circa ${euro(energy.totalCost)}.`,
+      ...energy.plugs.map((p) => `${HOME_PLUG_NAMES[p.role]}: ${number(p.kwh, 1)} kWh, circa ${euro(p.cost)}.`),
+      ...(energy.previousKwh > 0
+        ? [`Rispetto al mese prima: ${number(Math.abs(change), 1)} kWh in ${change >= 0 ? 'più' : 'meno'}.`]
+        : []),
+      down('Corrente', outages.power),
+      down('Internet', outages.internet),
+      `Costo calcolato a ${euro(energy.kwhPrice)} per kWh.`,
     ],
     link
   );

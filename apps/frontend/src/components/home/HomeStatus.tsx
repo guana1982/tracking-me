@@ -20,8 +20,15 @@ function headline(home: HomeMonitorDTO): { tone: Tone; title: string; text: stri
       title: `Manca la corrente ${since(home.powerSince)}`,
       text:
         home.internet === 'OFFLINE'
-          ? 'Ora è giù anche internet: probabilmente si è scaricata la batteria. Serve qualcuno che entri in casa e controlli il salvavita.'
+          ? 'Ora è giù anche internet. Serve qualcuno che entri in casa e controlli il salvavita.'
           : 'Potrebbe essere scattato il salvavita: chiama qualcuno che entri in casa e lo riarmi.',
+    };
+  }
+  if (home.internet === 'OFFLINE' && !home.hasUps) {
+    return {
+      tone: 'internet',
+      title: `Nessun segnale da casa ${since(home.internetSince)}`,
+      text: `Può mancare la corrente oppure solo internet: da qui non posso distinguerlo. Conviene far controllare: il frigo, se resta chiuso, tiene il freddo per circa ${HOME_FRIDGE_SAFE_HOURS} ore.`,
     };
   }
   if (home.internet === 'OFFLINE') {
@@ -102,8 +109,13 @@ export function HomeStatus({ home }: { home: HomeMonitorDTO }) {
       )}
       {upsSilent && (
         <Hint icon={Plug}>
-          La presa vicino al router non manda segnali. Controlla che sia attaccata al gruppo di continuità: senza di lei non
-          posso accorgermi se manca la corrente.
+          La presa del router non manda segnali. Controlla che sia attaccata{home.hasUps && ' al gruppo di continuità'} e che lo
+          script sia avviato: senza di lei non posso distinguere un blackout da un problema di internet.
+        </Hint>
+      )}
+      {isOnline('POWER') && home.devices.some((d) => d.role === 'POWER' && d.isOn === false) && (
+        <Hint icon={Refrigerator}>
+          La presa del frigo è spenta: se il frigo è attaccato lì, non sta raffreddando. Riaccendila qui sotto.
         </Hint>
       )}
     </section>

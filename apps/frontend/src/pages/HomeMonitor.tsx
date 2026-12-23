@@ -7,6 +7,8 @@ import { DaikinSettings } from '../components/home/DaikinSettings';
 import { AlertSettings } from '../components/home/AlertSettings';
 import { DeviceSettings } from '../components/home/DeviceSettings';
 import { HomeStatus } from '../components/home/HomeStatus';
+import { EnergyReport } from '../components/home/EnergyReport';
+import { PlugControls } from '../components/home/PlugControls';
 import { OutageHistory } from '../components/home/OutageHistory';
 import { useDaikin } from '../hooks/useDaikinQueries';
 import { HomeIdContext, useHomeMonitor, useHomes } from '../hooks/useHomeMonitorQueries';
@@ -168,6 +170,12 @@ function HomeView() {
             <HomeStatus home={home} />
             {daikin && <AirConditioners daikin={daikin} />}
             {!home.isSetUp && <DeviceSettings home={home} />}
+            {home.devices.some((d) => d.isOn !== null) && (
+              <>
+                <PlugControls devices={home.devices} />
+                <EnergyReport home={home} />
+              </>
+            )}
             <OutageHistory monitoringSince={home.monitoringSince} />
           </div>
           <div className="space-y-3 lg:space-y-4">

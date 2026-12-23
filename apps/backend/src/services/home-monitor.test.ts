@@ -6,6 +6,7 @@ import {
   nextAliveSince,
   nextHomeState,
   outageStats,
+  wantsAlert,
 } from './home-monitor-logic.js';
 import { buildHomeAlertEmail, formatDuration } from './home-monitor-mail.js';
 
@@ -143,7 +144,7 @@ describe('outageStats', () => {
 });
 
 describe('alert emails', () => {
-  const base = { homeName: 'Casa <1>', startedAt: at(0), endedAt: null, power: 'UNKNOWN' as const, link: null };
+  const base = { homeName: 'Casa <1>', startedAt: at(0), endedAt: null, power: 'UNKNOWN' as const, hasUps: true, link: null };
 
   it('tells the time in Italy and escapes the home name', () => {
     const mail = buildHomeAlertEmail({ ...base, kind: 'POWER' });
@@ -156,6 +157,21 @@ describe('alert emails', () => {
   it('warns about the food only after a long cut', () => {
     expect(buildHomeAlertEmail({ ...base, kind: 'POWER', endedAt: at(3600) }).text).not.toContain('alimenti');
     expect(buildHomeAlertEmail({ ...base, kind: 'POWER', endedAt: at(5 * 3600) }).text).toContain('alimenti');
+  });
+
+  it('does not blame the internet alone when there is no UPS', () => {
+    const without = buildHomeAlertEmail({ ...base, kind: 'INTERNET', hasUps: false });
+    expect(without.subject).toContain('forse manca la corrente');
+    expect(buildHomeAlertEmail({ ...base, kind: 'INTERNET' }).subject).toContain('internet non risponde');
+    const back = buildHomeAlertEmail({ ...base, kind: 'INTERNET', hasUps: false, endedAt: at(3600), power: 'ON' });
+    expect(back.text).toContain('Nessun segnale per circa 1 h');
+  });
+
+  it('tells who follows the power about a silent home only without a UPS', () => {
+    const keyHolder = { notifyPower: true, notifyInternet: false };
+    expect(wantsAlert(keyHolder, 'INTERNET', false)).toBe(true);
+    expect(wantsAlert(keyHolder, 'INTERNET', true)).toBe(false);
+    expect(wantsAlert({ notifyPower: false, notifyInternet: false }, 'INTERNET', false)).toBe(false);
   });
 
   it('formats durations', () => {

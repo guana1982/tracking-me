@@ -1,24 +1,38 @@
 import { useState } from 'react';
 import { Check, ChevronRight, Copy, Plug } from 'lucide-react';
-import type { HomeDeviceDTO, HomeDeviceRole, HomeMonitorDTO } from '@budget/shared';
+import { HOME_PLUG_NAMES, type HomeDeviceDTO, type HomeDeviceRole, type HomeMonitorDTO } from '@budget/shared';
+import { useUpdateHomeMonitor } from '../../hooks/useHomeMonitorQueries';
 import { cn } from '../../lib/utils';
 import { Sheet } from '../kitchen/Sheet';
+import { Toggle } from './AlertSettings';
 import { formatMinutes, minutesSince } from './homeFormat';
 
-const DEVICES: Record<HomeDeviceRole, { title: string; place: string; where: string }> = {
-  POWER: {
-    title: 'Presa del frigo',
-    place: 'Nel muro, vicino al frigo',
-    where: 'Mettila in una presa a muro sulla stessa linea del frigo, senza attaccarci niente. Se si spegne, manca la corrente.',
-  },
-  INTERNET: {
-    title: 'Presa del router',
-    place: 'Nel gruppo di continuità, con il router',
-    where: 'Mettila nel gruppo di continuità insieme al router. Resta accesa anche senza corrente, e così mi avvisa.',
-  },
-};
+function placement(role: HomeDeviceRole, hasUps: boolean): { place: string; where: React.ReactNode } {
+  if (role === 'POWER') {
+    return {
+      place: 'Vicino al frigo',
+      where: (
+        <>
+          Mettila in una presa a muro <strong>sulla stessa linea del frigo</strong>: se si spegne, lì manca la corrente. Se vuoi vedere
+          quanto consuma, puoi attaccare il frigo alla Shelly.
+        </>
+      ),
+    };
+  }
+  return hasUps
+    ? {
+        place: 'Nel gruppo di continuità, con il router',
+        where: 'Mettila nel gruppo di continuità insieme al router. Resta accesa anche senza corrente, e così mi avvisa.',
+      }
+    : {
+        place: 'Vicino al router',
+        where:
+          'Mettila in una presa a muro vicino al router. Se vuoi vederne i consumi, puoi attaccare il router alla Shelly. Quando avrai il gruppo di continuità, spostala lì.',
+      };
+}
 
 export function DeviceSettings({ home }: { home: HomeMonitorDTO }) {
+  const update = useUpdateHomeMonitor();
   const [openRole, setOpenRole] = useState<HomeDeviceRole | null>(null);
   const open = home.devices.find((d) => d.role === openRole);
   const connected = home.devices.filter((d) => d.lastSeenAt).length;
@@ -26,9 +40,9 @@ export function DeviceSettings({ home }: { home: HomeMonitorDTO }) {
   return (
     <section className={cn('card space-y-3', !home.isSetUp && 'border-blue-200 ring-1 ring-blue-100')} aria-labelledby="home-devices">
       <div>
-        <h3 id="home-devices" className="font-semibold text-slate-900">{home.isSetUp ? 'Prese' : 'Collega le due prese'}</h3>
+        <h3 id="home-devices" className="font-semibold text-slate-900">{home.isSetUp ? 'Collegamento delle prese' : 'Collega le due prese'}</h3>
         <p className="text-xs text-slate-500">
-          {home.isSetUp ? 'Ognuna manda un segnale al minuto.' : `${connected} di 2 collegate. Tocca una presa per le istruzioni.`}
+          {home.isSetUp ? 'Ognuna manda un segnale più volte al minuto.' : `${connected} di 2 collegate. Tocca una presa per le istruzioni.`}
         </p>
       </div>
       <ul className="space-y-2">
@@ -41,7 +55,7 @@ export function DeviceSettings({ home }: { home: HomeMonitorDTO }) {
             >
               <Plug className="w-4 h-4 shrink-0 text-slate-500" />
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-slate-900">{DEVICES[device.role].title}</span>
+                <span className="block text-sm font-medium text-slate-900">{HOME_PLUG_NAMES[device.role]}</span>
                 <DeviceSignal device={device} />
               </span>
               <ChevronRight className="w-4 h-4 shrink-0 text-slate-300" />
@@ -49,7 +63,21 @@ export function DeviceSettings({ home }: { home: HomeMonitorDTO }) {
           </li>
         ))}
       </ul>
-      {open && <DeviceSheet device={open} onClose={() => setOpenRole(null)} />}
+      <div className="border-t border-slate-100 pt-2">
+        <Toggle
+          label="Ho il gruppo di continuità"
+          hint={
+            home.hasUps
+              ? 'Il router resta acceso: riconosco se manca la corrente o solo internet.'
+              : 'Senza, un blackout spegne tutte e due le prese: ti avviso, ma non so dirti se manca la corrente o solo internet.'
+          }
+          checked={home.hasUps}
+          disabled={update.isPending}
+          onChange={(hasUps) => update.mutate({ hasUps })}
+        />
+        {update.error && <p className="text-sm text-red-600">{update.error.message}</p>}
+      </div>
+      {open && <DeviceSheet device={open} hasUps={home.hasUps} onClose={() => setOpenRole(null)} />}
     </section>
   );
 }
@@ -70,8 +98,9 @@ function DeviceSignal({ device }: { device: HomeDeviceDTO }) {
   );
 }
 
-function DeviceSheet({ device, onClose }: { device: HomeDeviceDTO; onClose: () => void }) {
-  const { title, place, where } = DEVICES[device.role];
+function DeviceSheet({ device, hasUps, onClose }: { device: HomeDeviceDTO; hasUps: boolean; onClose: () => void }) {
+  const title = HOME_PLUG_NAMES[device.role];
+  const { place, where } = placement(device.role, hasUps);
   const [copied, setCopied] = useState<'ok' | 'failed' | null>(null);
 
   const copy = async () => {
@@ -94,11 +123,18 @@ function DeviceSheet({ device, onClose }: { device: HomeDeviceDTO; onClose: () =
         </div>
         <ol className="space-y-3 text-sm text-slate-700">
           <Step n={1}>{where}</Step>
-          <Step n={2}>Aggiungila all’app Shelly e collegala al Wi-Fi di casa.</Step>
+          <Step n={2}>
+            Aggiungila all’app <strong>Shelly Smart Control</strong> e collegala al Wi-Fi di casa a <strong>2,4 GHz</strong>: la rete a 5 GHz
+            non la vede. Non serve il codice QR di Matter sulla confezione.
+          </Step>
           <Step n={3}>
-            Nell’app apri la presa, vai in <strong>Scripts</strong> e crea un nuovo script.
+            Controlla che <strong>Matter sia spento</strong> nelle impostazioni della presa: se è acceso, gli script non funzionano. Nella pagina
+            web della presa è in Settings, Integrations, Matter.
           </Step>
           <Step n={4}>
+            Nell’app apri la presa, vai in <strong>Scripts</strong> e crea un nuovo script.
+          </Step>
+          <Step n={5}>
             Incolla questo testo e salva:
             <pre className="mt-2 max-h-36 overflow-auto rounded-xl bg-slate-900 p-3 text-[11px] leading-relaxed text-slate-100">{device.script}</pre>
             <button type="button" onClick={copy} className="btn btn-secondary mt-2 w-full gap-2">
@@ -107,7 +143,7 @@ function DeviceSheet({ device, onClose }: { device: HomeDeviceDTO; onClose: () =
             </button>
             {copied === 'failed' && <span className="mt-1 block text-xs text-red-600">Copia non riuscita: seleziona il testo a mano.</span>}
           </Step>
-          <Step n={5}>
+          <Step n={6}>
             Avvia lo script e attiva l’<strong>avvio automatico</strong> (Run on startup): così riparte da solo quando torna la corrente.
           </Step>
         </ol>

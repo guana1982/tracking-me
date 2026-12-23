@@ -1,7 +1,11 @@
-import type { HomeInternetState, HomeOutageStatsDTO, HomePowerState } from '@budget/shared';
+import type { HomeInternetState, HomeOutageKind, HomeOutageStatsDTO, HomePowerState } from '@budget/shared';
 import { HOME_PING_INTERVAL_SECONDS } from '@budget/shared';
 
 const MINUTE = 60_000;
+
+/** How long the server holds a plug's request waiting for a command */
+export const HOME_PLUG_HOLD_MS = 25_000;
+const HOME_PLUG_TIMEOUT_SECONDS = 40;
 
 /** A pause between pings longer than this breaks the run of pings */
 const RUN_GAP_MS = HOME_PING_INTERVAL_SECONDS * 1500;
@@ -91,6 +95,20 @@ export function nextHomeState(
   return next;
 }
 
+export interface AlertPreferences {
+  notifyPower: boolean;
+  notifyInternet: boolean;
+}
+
+/**
+ * Without a UPS a general power cut shows only as "no signal from home", so whoever
+ * asked to hear about the power hears about that too.
+ */
+export function wantsAlert(who: AlertPreferences, kind: HomeOutageKind, hasUps: boolean): boolean {
+  if (kind === 'POWER') return who.notifyPower;
+  return who.notifyInternet || (!hasUps && who.notifyPower);
+}
+
 export interface OutageSpan {
   startedAt: Date;
   endedAt: Date | null;
@@ -109,20 +127,49 @@ export function outageStats(outages: OutageSpan[], from: Date, now: Date): HomeO
   };
 }
 
-/** Script for the Shelly app: calls the ping address every minute */
+/**
+ * Script for the Shelly app. One request at a time: it posts the relay state and the
+ * meter, the server holds the answer for a while and uses it to send a command. That
+ * makes it heartbeat, measure and remote control over a single outgoing connection.
+ * Written for the plug's small JavaScript engine: no classes, promises or hoisting.
+ */
 export function buildShellyScript(pingUrl: string): string {
-  return `// Tracking Me: segnala ogni minuto che questa presa è accesa
+  return `// Tracking Me: segnale, consumi e comandi di questa presa
 let URL = ${JSON.stringify(pingUrl)};
+let turn = 0;
+let quiet = 0;
 
-function ping() {
-  Shelly.call("HTTP.GET", { url: URL, timeout: 15 }, function (res, code, msg) {
-    if (code !== 0) print("Segnale non inviato:", msg);
-    else if (res.code !== 200) print("Risposta inattesa:", res.code);
-    else print("Segnale inviato");
+function send() {
+  turn = turn + 1;
+  let mine = turn;
+  let s = Shelly.getComponentStatus("switch", 0) || {};
+  let body = JSON.stringify({ on: s.output, w: s.apower, wh: s.aenergy ? s.aenergy.total : null });
+  Shelly.call("HTTP.POST", { url: URL, body: body, content_type: "application/json", timeout: ${HOME_PLUG_TIMEOUT_SECONDS} }, function (res, code, msg) {
+    if (mine !== turn) return;
+    quiet = 0;
+    if (code !== 0 || !res || res.code !== 200) {
+      print("Segnale non inviato:", code !== 0 ? msg : res ? res.code : "nessuna risposta");
+      Timer.set(10000, false, send);
+      return;
+    }
+    let command = {};
+    try { command = JSON.parse(res.body) || {}; } catch (e) { print("Risposta non valida"); }
+    if (command.on === true || command.on === false) {
+      print("Comando ricevuto:", command.on ? "accendi" : "spegni");
+      Shelly.call("Switch.Set", { id: 0, on: command.on }, function () { Timer.set(500, false, send); });
+    } else {
+      Timer.set(1000, false, send);
+    }
   });
 }
 
-Timer.set(${HOME_PING_INTERVAL_SECONDS * 1000}, true, ping);
-ping();
+// Se una risposta si perde, riparte da solo
+Timer.set(60000, true, function () {
+  quiet = quiet + 1;
+  if (quiet > 2) { quiet = 0; send(); }
+});
+
+// Quando torna la corrente la presa si riaccende
+Shelly.call("Switch.SetConfig", { id: 0, config: { initial_state: "on" } }, function () { send(); });
 `;
 }

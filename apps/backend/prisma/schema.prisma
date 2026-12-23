@@ -1422,6 +1422,13 @@ model HomeMonitor {
   offlineAfterMinutes Int       @default(3)
   // Keeps tracking but sends no email (e.g. while switching the power off on purpose)
   alertsPaused        Boolean   @default(false)
+  // The router and its plug are on a UPS; without one a power cut silences both plugs
+  hasUps              Boolean   @default(false)
+  // Euro per kWh for the cost estimates
+  kwhPrice            Float     @default(0.25)
+  monthlyReport       Boolean   @default(true)
+  // yyyy-MM the last monthly email was about
+  lastReportMonth     String?
   // The owner's own emails
   notifyPower         Boolean   @default(true)
   notifyInternet      Boolean   @default(true)
@@ -1452,12 +1459,36 @@ model HomeMonitorDevice {
   lastSeenAt  DateTime?
   // Start of the current unbroken run of pings
   aliveSince  DateTime?
+  // Last report of the plug: relay, watts and its ever-growing Wh counter
+  isOn        Boolean?
+  powerW      Float?
+  counterWh   Float?
+  counterAt   DateTime?
+  // The page refuses to switch it off
+  alwaysOn    Boolean   @default(true)
+  // Command waiting for the plug to confirm it
+  wantedOn    Boolean?
+  wantedAt    DateTime?
   createdAt   DateTime  @default(now())
 
-  monitor HomeMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  monitor HomeMonitor      @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  energy  HomePlugEnergy[]
 
   @@unique([monitorId, role])
   @@map("home_monitor_devices")
+}
+
+/// Energy a plug measured in one hour (UTC), from the growth of its counter
+model HomePlugEnergy {
+  id       String   @id @default(cuid())
+  deviceId String
+  hour     DateTime
+  wh       Float
+
+  device HomeMonitorDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, hour])
+  @@map("home_plug_energy")
 }
 
 /// Someone else who gets the alerts, e.g. whoever holds the keys

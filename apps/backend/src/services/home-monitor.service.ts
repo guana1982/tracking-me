@@ -22,7 +22,15 @@ import type { AuthUser } from '../auth/auth.middleware.js';
 import { AppError } from '../lib/error-handler.js';
 import { isMailConfigured, sendMail } from '../lib/mailer.js';
 import { prisma } from '../lib/prisma.js';
-import { buildShellyScript, nextAliveSince, nextHomeState, outageStats } from './home-monitor-logic.js';
+import {
+  type AlertPreferences,
+  buildShellyScript,
+  nextAliveSince,
+  nextHomeState,
+  outageStats,
+  wantsAlert,
+} from './home-monitor-logic.js';
+import { homePlugService, pendingCommand } from './home-plug.service.js';
 import { buildHomeAlertEmail, buildHomeInviteEmail, buildHomeTestEmail } from './home-monitor-mail.js';
 
 const CHECK_INTERVAL_MS = 30_000;
@@ -115,6 +123,7 @@ class HomeMonitorService {
   stopChecker(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    homePlugService.releaseAll();
   }
 
   async checkAll(): Promise<void> {
@@ -129,6 +138,7 @@ class HomeMonitorService {
         try {
           await this.evaluate(id);
           await this.sendPendingAlerts(id);
+          await homePlugService.sendMonthlyReport(id);
         } catch (error) {
           console.error('Home monitor check failed:', error);
         }
@@ -140,10 +150,10 @@ class HomeMonitorService {
     }
   }
 
-  /** Returns false for an unknown token */
-  async recordPing(token: string): Promise<boolean> {
+  /** Returns the plug's id, null for an unknown token */
+  async recordPing(token: string): Promise<string | null> {
     const device = await prisma.homeMonitorDevice.findUnique({ where: { token } });
-    if (!device) return false;
+    if (!device) return null;
     const now = new Date();
     await prisma.homeMonitorDevice.update({
       where: { id: device.id },
@@ -155,7 +165,7 @@ class HomeMonitorService {
     });
     // Emails are left to the checker, so the plug never waits for them
     await this.evaluate(device.monitorId);
-    return true;
+    return device.id;
   }
 
   /** Works out the state from the last pings and opens or closes outages when it changed */
@@ -230,8 +240,7 @@ class HomeMonitorService {
 
   private async sendAlert(monitor: MonitorRow, outage: OutageRow): Promise<void> {
     const kind = outage.kind as HomeOutageKind;
-    const wants = (who: { notifyPower: boolean; notifyInternet: boolean }) =>
-      kind === 'POWER' ? who.notifyPower : who.notifyInternet;
+    const wants = (who: AlertPreferences) => wantsAlert(who, kind, monitor.hasUps);
     const recipients = [
       ...(wants(monitor) ? [{ email: monitor.user.email, link: pageLink() as string | null }] : []),
       // Only the ones who can open the page get a link to it
@@ -260,6 +269,7 @@ class HomeMonitorService {
             startedAt: outage.startedAt,
             endedAt: outage.endedAt,
             power: monitor.power as HomePowerState,
+            hasUps: monitor.hasUps,
             link,
           }),
         };
@@ -368,6 +378,9 @@ class HomeMonitorService {
       internetSince: iso(monitor.internetSince),
       offlineAfterMinutes: monitor.offlineAfterMinutes,
       alertsPaused: monitor.alertsPaused,
+      hasUps: monitor.hasUps,
+      kwhPrice: monitor.kwhPrice,
+      monthlyReport: monitor.monthlyReport,
       notifyPower: monitor.notifyPower,
       notifyInternet: monitor.notifyInternet,
       ownerEmail: monitor.user.email,
@@ -375,14 +388,19 @@ class HomeMonitorService {
         const device = monitor.devices.find((d) => d.role === role);
         if (!device) return [];
         const pingUrl = `${apiBase}/casa/ping/${device.token}`;
+        const online =
+          device.lastSeenAt !== null &&
+          now.getTime() - device.lastSeenAt.getTime() < monitor.offlineAfterMinutes * 60_000;
         return {
           role,
           pingUrl,
           script: buildShellyScript(pingUrl),
           lastSeenAt: iso(device.lastSeenAt),
-          online:
-            device.lastSeenAt !== null &&
-            now.getTime() - device.lastSeenAt.getTime() < monitor.offlineAfterMinutes * 60_000,
+          online,
+          isOn: device.isOn,
+          powerW: online ? device.powerW : null,
+          alwaysOn: device.alwaysOn,
+          switchingTo: pendingCommand(device, now),
         };
       }),
       contacts: guest
