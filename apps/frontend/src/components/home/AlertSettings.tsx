@@ -61,7 +61,11 @@ export function AlertSettings({ home, hasAirConditioners }: { home: HomeMonitorD
     <section className="card space-y-4" aria-labelledby="alert-settings">
       <div>
         <h3 id="alert-settings" className="font-semibold text-slate-900">Avvisi</h3>
-        <p className="text-xs text-slate-500">Un’email quando qualcosa cade e una quando torna.</p>
+        <p className="text-xs text-slate-500">
+          Un’email quando qualcosa cade e una quando torna.
+          {!home.hasUps &&
+            ' Senza gruppo di continuità, chi riceve gli avvisi sulla corrente è avvisato anche quando la casa smette di rispondere.'}
+        </p>
       </div>
 
       {!home.emailConfigured && (

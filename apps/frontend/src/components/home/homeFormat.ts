@@ -19,3 +19,14 @@ export function formatMoment(isoDate: string): string {
   const day = isToday(date) ? 'oggi' : isYesterday(date) ? 'ieri' : format(date, 'EEE d MMM', { locale: it });
   return `${day} alle ${format(date, 'H:mm')}`;
 }
+
+const decimal = (value: number, digits: number) =>
+  value.toLocaleString('it-IT', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+export const formatWatts = (watts: number) => `${decimal(watts, watts < 10 ? 1 : 0)} W`;
+export const formatKwh = (kwh: number) => `${decimal(kwh, kwh < 10 ? 2 : 1)} kWh`;
+export const formatEuro = (euro: number) => `${decimal(euro, 2)} €`;
+
+/** yyyy-MM of today */
+export const currentMonth = () => format(new Date(), 'yyyy-MM');
+export const todayIndex = (energy: { days: string[] }) => energy.days.indexOf(format(new Date(), 'yyyy-MM-dd'));

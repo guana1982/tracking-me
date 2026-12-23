@@ -1,18 +1,25 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
   homeContactInputSchema,
+  homeDeviceRoleSchema,
+  homeEnergyQuerySchema,
   homeOutageHistoryQuerySchema,
+  homePlugReportSchema,
   homeTestEmailSchema,
   homeViewQuerySchema,
+  switchHomePlugSchema,
   updateHomeContactSchema,
   updateHomeMonitorSchema,
   updateHomeOutageSchema,
+  updateHomePlugSchema,
 } from '@budget/shared';
 import { homeMonitorService } from '../services/home-monitor.service.js';
+import { homePlugService } from '../services/home-plug.service.js';
 import { apiBaseUrl } from './shared-calendar.routes.js';
 
 const tags = ['Home monitor'];
 type OutageParams = { Params: { outageId: string } };
+type PlugParams = { Params: { role: string } };
 type ContactParams = { Params: { contactId: string } };
 
 export const homeMonitorRoutes: FastifyPluginAsync = async (fastify) => {
@@ -59,6 +66,33 @@ export const homeMonitorRoutes: FastifyPluginAsync = async (fastify) => {
     schema: { tags, summary: 'Remove a finished outage from the history' },
     handler: async (request) => {
       await homeMonitorService.deleteOutage(request.authUser!.id, request.params.outageId);
+      return { success: true };
+    },
+  });
+
+  fastify.get('/energy', {
+    schema: { tags, summary: 'What the plugs measured in a month, per day, with the cost' },
+    handler: async (request) => {
+      const { month } = homeEnergyQuerySchema.parse(request.query);
+      return { success: true, data: await homePlugService.energy(request.authUser!.id, month) };
+    },
+  });
+
+  fastify.put<PlugParams>('/plugs/:role', {
+    schema: { tags, summary: 'Protect a plug from being switched off, or not' },
+    handler: async (request) => {
+      const role = homeDeviceRoleSchema.parse(request.params.role);
+      await homePlugService.update(request.authUser!.id, role, updateHomePlugSchema.parse(request.body));
+      return { success: true };
+    },
+  });
+
+  fastify.post<PlugParams>('/plugs/:role/switch', {
+    schema: { tags, summary: 'Switch a plug on or off' },
+    handler: async (request) => {
+      const role = homeDeviceRoleSchema.parse(request.params.role);
+      const { on } = switchHomePlugSchema.parse(request.body);
+      await homePlugService.switch(request.authUser!.id, role, on);
       return { success: true };
     },
   });
@@ -117,12 +151,30 @@ export const homeMonitorPingRoutes: FastifyPluginAsync = async (fastify) => {
     schema: { tags, summary: 'A plug says it is powered and online' },
     handler: async (request, reply) => {
       const { token } = request.params;
-      const known = PING_TOKEN.test(token) && (await homeMonitorService.recordPing(token));
+      const known = PING_TOKEN.test(token) && (await homeMonitorService.recordPing(token)) !== null;
       return reply
         .status(known ? 200 : 404)
         .header('cache-control', 'no-store')
         .type('text/plain; charset=utf-8')
         .send(known ? 'ok' : 'unknown');
+    },
+  });
+
+  // What the plug's script calls: the answer waits a while for a command to carry back
+  fastify.post<{ Params: { token: string } }>('/ping/:token', {
+    logLevel: 'warn',
+    bodyLimit: 4096,
+    schema: { tags, summary: 'A plug reports its state and waits for a command' },
+    handler: async (request, reply) => {
+      const { token } = request.params;
+      const deviceId = PING_TOKEN.test(token) ? await homeMonitorService.recordPing(token) : null;
+      // Next request in a second on a fresh connection: an idle one would hold up a deploy
+      reply.header('cache-control', 'no-store').header('connection', 'close');
+      if (!deviceId) return reply.status(404).send({});
+      const report = homePlugReportSchema.safeParse(request.body);
+      if (report.success) await homePlugService.recordReport(deviceId, report.data);
+      const on = await homePlugService.waitForCommand(deviceId);
+      return on === null ? {} : { on };
     },
   });
 };
