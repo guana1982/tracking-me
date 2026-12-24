@@ -71,6 +71,19 @@ export function getAllPeriodsForYear(year: number): { periodKey: string; month: 
   }));
 }
 
+/** Last year always offered by the month selector (Daniele plans budgets up to Dec 2028). */
+export const PERIOD_SELECTOR_LAST_YEAR = 2028;
+
+/**
+ * Years shown by the month selector: from the earliest year with data (or the
+ * current year) up to PERIOD_SELECTOR_LAST_YEAR, or the current year once past it.
+ */
+export function getPeriodSelectorYears(currentYear: number, dataYears: number[] = []): number[] {
+  const first = Math.min(currentYear, ...dataYears);
+  const last = Math.max(PERIOD_SELECTOR_LAST_YEAR, currentYear, ...dataYears);
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+}
+
 export function getCategoryColor(category: Category): {
   bg: string;
   text: string;
