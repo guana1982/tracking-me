@@ -142,7 +142,9 @@ export function Layout() {
                           </div>
                         {getAllPeriodsForYear(year).map((period) => {
                           const isCurrentMonth = period.periodKey === currentPeriodKey;
-                          const hasData = periods?.some((p) => p.periodKey === period.periodKey);
+                          const hasData = periods?.some(
+                            (p) => p.periodKey === period.periodKey && (p.totalIncome > 0 || p.totalSpent > 0)
+                          );
 
                           return (
                             <button
