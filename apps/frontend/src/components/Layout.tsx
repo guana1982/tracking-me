@@ -18,7 +18,7 @@ import {
   Home,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { cn, formatPeriodKey, getCurrentPeriodKey, getAllPeriodsForYear } from '../lib/utils';
+import { cn, formatPeriodKey, getCurrentPeriodKey, getAllPeriodsForYear, getPeriodSelectorYears } from '../lib/utils';
 import { usePeriods, useDashboard, useLivePeriod } from '../hooks/useQueries';
 import { usePeriodStore } from '../hooks/usePeriod';
 import { QuickAddModal } from './QuickAddModal';
@@ -28,6 +28,12 @@ import { useAuthStore } from '../stores/authStore';
 export function Layout() {
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isPeriodSelectorOpen, setIsPeriodSelectorOpen] = useState(false);
+  // The selector now spans several years: open it centred on the selected month
+  // (scrolling only the list, never the page).
+  const scrollSelectedPeriodIntoView = (el: HTMLButtonElement | null) => {
+    const list = el?.closest<HTMLElement>('[data-period-list]');
+    if (el && list) list.scrollTop = el.offsetTop - list.clientHeight / 2 + el.offsetHeight / 2;
+  };
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const location = useLocation();
   const { periodKey, setPeriodKey, syncLivePeriod } = usePeriodStore();
@@ -127,15 +133,23 @@ export function Layout() {
                         className="fixed inset-0 z-10"
                         onClick={() => setIsPeriodSelectorOpen(false)}
                       />
-                      <div className="absolute left-0 mt-2 w-52 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-20 max-h-80 overflow-y-auto">
-                        {/* All months of current year */}
-                        {getAllPeriodsForYear(new Date().getFullYear()).map((period) => {
+                      <div data-period-list className="absolute left-0 mt-2 w-52 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-20 max-h-80 overflow-y-auto">
+                        {/* All months from the first year with data up to Dec 2028 */}
+                        {getPeriodSelectorYears(new Date().getFullYear(), periods?.map((p) => p.year)).map((year) => (
+                        <div key={year}>
+                          <div className="sticky top-0 bg-white/95 backdrop-blur px-4 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                            {year}
+                          </div>
+                        {getAllPeriodsForYear(year).map((period) => {
                           const isCurrentMonth = period.periodKey === currentPeriodKey;
-                          const hasData = periods?.some((p) => p.periodKey === period.periodKey);
+                          const hasData = periods?.some(
+                            (p) => p.periodKey === period.periodKey && (p.totalIncome > 0 || p.totalSpent > 0)
+                          );
 
                           return (
                             <button
                               key={period.periodKey}
+                              ref={periodKey === period.periodKey ? scrollSelectedPeriodIntoView : undefined}
                               onClick={() => {
                                 setPeriodKey(period.periodKey);
                                 setIsPeriodSelectorOpen(false);
@@ -159,6 +173,8 @@ export function Layout() {
                             </button>
                           );
                         })}
+                        </div>
+                        ))}
                       </div>
                     </>
                   )}

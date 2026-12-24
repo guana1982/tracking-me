@@ -16,16 +16,13 @@ export class DashboardService {
     let monthPeriod = await monthPeriodService.getByPeriodKey(periodKey, userId);
 
     if (!monthPeriod) {
-      // Auto-create if it's the current period
+      // Auto-create any valid month the user opens (the month selector offers
+      // future months up to Dec 2028, so they must load as empty months).
       const [year, month] = periodKey.split('-').map(Number);
-      const now = new Date();
-      const isCurrentPeriod = year === now.getFullYear() && month === now.getMonth() + 1;
-
-      if (isCurrentPeriod) {
-        monthPeriod = await monthPeriodService.getOrCreateCurrent(userId);
-      } else {
+      if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
         throw new AppError(`Month period ${periodKey} not found`, 404, 'NOT_FOUND');
       }
+      monthPeriod = await monthPeriodService.getOrCreate(userId, year, month);
     }
 
     // Get budget rule (with defaults)
